@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Buddy</title>
+    <link rel="stylesheet" href="/buddy/app.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="bar">
+        <span id="title">buddy</span>
+        <span id="lvl" title="Level">Lv1</span>
+        <span class="spacer"></span>
+        <button id="hint-btn" title="Proactive hints: on">?</button>
+        <button id="hud-btn" title="Toggle XP">△</button>
+        <button id="research-btn" title="Launch autonomous research">⊚</button>
+        <button id="artifacts-btn" title="Artifacts">⊞</button>
+        <button id="history-btn" title="Chat history">↩</button>
+        <button id="log-btn" title="Conversation log">▤</button>
+        <button id="settings-btn" title="Settings">⚙</button>
+      </header>
+
+      <!-- XP / level progression (earned by using the device) -->
+      <section id="hud">
+        <div class="hud-row">
+          <span id="xp-chip">Lv 1 · 0/50 XP</span>
+          <span id="age-chip">age 0d</span>
+        </div>
+        <div class="xpbar"><i></i></div>
+      </section>
+
+      <!-- The star of the show -->
+      <section id="stage">
+        <div id="sparkles"></div>
+        <div id="speech" class="hidden"><div id="speech-text"></div></div>
+        <pre id="mascot" aria-hidden="true"></pre>
+        <div id="status">booting…</div>
+      </section>
+
+      <!-- Secondary: full transcript, hidden by default -->
+      <section id="log" class="hidden" aria-live="polite"></section>
+
+      <!-- Artifacts: scripts, disassembly, reports saved by buddy -->
+      <section id="artifacts" class="hidden">
+        <div id="artifacts-header">
+          <span>artifacts</span>
+        </div>
+        <div id="artifacts-list"></div>
+        <div id="artifact-viewer" class="hidden">
+          <div id="artifact-viewer-bar">
+            <span id="artifact-viewer-name"></span>
+            <div class="av-actions">
+              <button id="artifact-open-btn" title="Open full-screen">⤢</button>
+              <button id="artifact-viewer-close" title="Back to list">✕</button>
+            </div>
+          </div>
+          <pre id="artifact-viewer-content"></pre>
+        </div>
+      </section>
+
+      <!-- Research dashboard: autonomous agent orchestration -->
+      <section id="research" class="hidden">
+        <div id="research-header">
+          <span id="research-title">research</span>
+          <div class="research-header-actions">
+            <span id="research-tokens" class="hidden" title="Anthropic tokens used by this session"></span>
+            <button id="research-stop-btn" class="hidden">■ stop</button>
+            <button id="research-back-btn">← chat</button>
+          </div>
+        </div>
+        <div id="research-body"></div>
+      </section>
+
+      <!-- History: past conversations for this device -->
+      <section id="history" class="hidden">
+        <div id="history-header">
+          <span>history</span>
+          <button id="new-chat-btn" title="Start a new conversation">+ new</button>
+        </div>
+        <div id="history-list"></div>
+      </section>
+
+      <!-- Research sessions list -->
+      <section id="research-list" class="hidden">
+        <div id="research-list-header">
+          <span>research sessions</span>
+          <button id="research-new-btn">+ new</button>
+        </div>
+        <div id="research-list-body"></div>
+      </section>
+
+      <!-- Research launch modal -->
+      <section id="research-modal" class="overlay hidden">
+        <div class="card">
+          <h2>launch research</h2>
+          <label>Objective
+            <textarea id="research-input" rows="4" placeholder="Describe what to investigate — e.g. 'Identify all running processes, check for suspicious network listeners, and review recent crash logs.'"></textarea>
+          </label>
+          <div class="row">
+            <button id="research-start">Launch ⊚</button>
+            <button id="research-cancel" class="btn-secondary">Cancel</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings overlay -->
+      <section id="settings" class="overlay hidden">
+        <div class="card">
+          <h2>buddy settings</h2>
+          <label>Anthropic API key
+            <input id="api-key" type="password" placeholder="sk-ant-…" autocomplete="off" />
+          </label>
+          <label>Base URL <span class="opt">(optional)</span>
+            <input id="base-url" type="text" placeholder="https://api.anthropic.com" autocomplete="off" />
+          </label>
+          <p class="hint">Leave blank for the default Anthropic API. Set this to route requests
+            through a company gateway/proxy.</p>
+          <label>Model
+            <select id="model">
+              <option value="claude-sonnet-4-6">claude-sonnet-4-6 (fast)</option>
+              <option value="claude-opus-4-8">claude-opus-4-8 (smartest)</option>
+              <option value="claude-haiku-4-5-20251001">claude-haiku-4-5 (cheapest)</option>
+              <option value="tyler-sonnet-4-6">tyler-sonnet-4-6</option>
+            </select>
+          </label>
+          <label>Max tool rounds <span class="opt">(per message)</span>
+            <input id="max-rounds" type="number" min="1" max="50" step="1" placeholder="12" />
+          </label>
+          <p class="hint">How many tool-use round-trips buddy may take to answer one
+            message before pausing. Higher lets it do more in a single turn; default 12.</p>
+          <label>Buddy
+            <select id="buddy">
+              <option value="glitchcat">Glitch Cat 🐱</option>
+              <option value="robot">Robot 🤖</option>
+              <option value="ghost">Ghost 👻</option>
+              <option value="corey">Corey 🧥</option>
+            </select>
+          </label>
+          <label class="toggle-row">
+            <input id="hints-toggle" type="checkbox" />
+            <span>Proactive hints</span>
+          </label>
+          <p class="hint">Buddy suggests a relevant action based on the device tab you're on. Turn off to keep it quiet.</p>
+          <div class="row">
+            <button id="save-settings">Save</button>
+            <span id="settings-note"></span>
+          </div>
+          <p class="hint">Stored server-side on this appliance, tied to your Corellium
+            account, never sent back to the browser.</p>
+        </div>
+      </section>
+
+      <form id="composer">
+        <input id="input" type="text" placeholder="talk to buddy…" autocomplete="off" />
+        <button id="send" type="submit" title="Send">▶</button>
+      </form>
+    </div>
+    <script type="module" src="/buddy/app.js"></script>
+  </body>
+</html>

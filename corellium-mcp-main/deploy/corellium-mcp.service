@@ -1,0 +1,19 @@
+[Unit]
+Description=Corellium MCP Server
+After=corellium-coordinator.service
+Requires=corellium-coordinator.service
+
+[Service]
+Type=simple
+User=stack
+Environment=NODE_ENV=production
+Environment=MCP_COORDINATOR_URL=http://localhost:1111
+Environment=MCP_PORT=3100
+WorkingDirectory=/usr/share/corellium/corellium-mcp
+ExecStart=/usr/bin/node dist/index.js --http
+Restart=always
+RestartSec=10
+SyslogIdentifier=corellium-mcp
+
+[Install]
+WantedBy=multi-user.target

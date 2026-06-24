@@ -1,0 +1,30 @@
+[Unit]
+Description = IPA Repository MCP Server (HTTP mode, for buddy)
+After = network.target nginx.service frontend.service
+
+[Service]
+Type = simple
+Restart = always
+RestartSec = 2
+Environment = NODE_ENV=production
+# HTTP transport: buddy's MCP host forwards each caller's Corellium bearer token
+# to us (forwardAuth), which we re-use against the local /api/v1 proxy to upload
+# + install. The repo API key below is ours (server-side).
+Environment = IPA_MCP_PORT=3200
+Environment = IPA_MCP_HOST=127.0.0.1
+Environment = BUDDY_API_BASE=http://127.0.0.1:3000/api/v1
+Environment = IPA_REPO_BASE_URL=https://ipas.tfp0labs.com/api
+Environment = IPA_CACHE_DIR=/var/lib/corellium-buddy/ipa-cache
+# Set the repo key out-of-band (do not commit it): create an override with
+#   systemctl edit ipa-repo-mcp
+# adding:  [Service]\nEnvironment=IPA_REPO_API_KEY=ipa_live_xxx
+# or drop it in /etc/corellium/ipa-repo.env and add EnvironmentFile below.
+# EnvironmentFile = -/etc/corellium/ipa-repo.env
+WorkingDirectory = /usr/share/corellium/buddy
+# crlm-node selects Node 22 from the dir's .nvmrc (avoids system node v12).
+ExecStart = /usr/bin/crlm-node /usr/share/corellium/buddy/ipa-repo-mcp-server.mjs
+User = stack
+SyslogIdentifier = ipa-repo-mcp
+
+[Install]
+WantedBy = multi-user.target

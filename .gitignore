@@ -1,0 +1,24 @@
+# OS / editor cruft
+.DS_Store
+*.log
+*.tmp
+
+# Local Claude settings
+.claude/
+
+# Dependencies / build output (built on the appliance, not committed)
+node_modules/
+dist/
+corellium-mcp-main/node_modules/
+corellium-mcp-main/dist/
+
+# Unrelated to buddy (top-level upstream disarm repo only — NOT src/disarm/)
+/disarm/
+
+# scratch
+_research/
+_patch_dbg.py
+
+# editor swap files
+*.swp
+*.swo

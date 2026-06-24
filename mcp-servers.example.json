@@ -1,0 +1,48 @@
+{
+  "_comment": "Copy to /var/lib/corellium-buddy/mcp-servers.json and edit, then `systemctl restart corellium-buddy`. Buddy connects to each enabled server at startup and offers its tools to Claude as mcp__<name>__<tool>.",
+  "servers": [
+    {
+      "name": "test",
+      "transport": "stdio",
+      "command": "/usr/bin/crlm-node",
+      "args": ["/usr/share/corellium/buddy/mcp-test-server.mjs"],
+      "enabled": false
+    },
+    {
+      "name": "disarm",
+      "transport": "stdio",
+      "command": "/usr/bin/crlm-node",
+      "args": ["/usr/share/corellium/buddy/disarm-mcp-server.mjs"],
+      "env": {
+        "DISARM_BIN": "/usr/share/corellium/buddy/disarm-bin",
+        "DISARM_WORK_DIRS": "/var/lib/corellium-buddy/disarm-work:/tmp"
+      },
+      "enabled": false
+    },
+    {
+      "name": "filesystem",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      "env": {},
+      "enabled": false
+    },
+    {
+      "name": "internal-http",
+      "transport": "http",
+      "url": "http://127.0.0.1:9000/mcp",
+      "headers": {},
+      "forwardAuth": false,
+      "enabled": false
+    },
+    {
+      "_comment": "IPA repository: download decrypted iOS apps and install them onto a device. Runs as the ipa-repo-mcp.service systemd unit; forwardAuth passes the caller's Corellium token so install uses the local /api/v1 proxy. Set IPA_REPO_API_KEY in the service unit, not here.",
+      "name": "ipa-repo",
+      "transport": "http",
+      "url": "http://127.0.0.1:3200/mcp",
+      "headers": {},
+      "forwardAuth": true,
+      "enabled": false
+    }
+  ]
+}
