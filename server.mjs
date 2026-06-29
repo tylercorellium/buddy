@@ -209,6 +209,18 @@ class LiveResearch {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
+
+// Version stamped by the pre-commit hook (.githooks/pre-commit) into the repo
+// root, shipped alongside server.mjs by install.sh. Read once at startup and
+// injected into index.html in place of the __BUDDY_VERSION__ placeholder so the
+// buddy panel can show what's deployed. Falls back to "dev" off a checkout.
+const BUDDY_VERSION = (() => {
+  try {
+    return fs.readFileSync(path.join(__dirname, "VERSION"), "utf8").trim() || "dev";
+  } catch {
+    return "dev";
+  }
+})();
 const PORT = Number(process.env.BUDDY_PORT || 8088);
 const HOST = process.env.BUDDY_HOST || "127.0.0.1";
 
@@ -238,6 +250,15 @@ function sendJson(res, status, obj) {
 function serveStatic(res, route) {
   const meta = STATIC[route];
   try {
+    // index.html carries a __BUDDY_VERSION__ placeholder; substitute the stamped
+    // version so the panel can display it. Other assets are served verbatim.
+    if (meta.file === "index.html") {
+      const html = fs
+        .readFileSync(path.join(PUBLIC_DIR, meta.file), "utf8")
+        .replaceAll("__BUDDY_VERSION__", BUDDY_VERSION);
+      send(res, 200, html, { "Content-Type": meta.type });
+      return;
+    }
     const data = fs.readFileSync(path.join(PUBLIC_DIR, meta.file));
     send(res, 200, data, { "Content-Type": meta.type });
   } catch {

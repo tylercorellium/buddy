@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Buddy version stamper.
+#
+# On every commit this regenerates the repo-root VERSION file as
+#   <UTC date>+<short sha>
+# e.g. 2026.06.29+cfdedc2 — and re-stages it so it lands in the same commit.
+#
+# The sha is HEAD at commit time, i.e. the commit this build *descends from*
+# (the new commit's own sha can't exist before it's written). Combined with the
+# date that's enough to identify what's deployed: install-remote.sh ships VERSION
+# to the appliance and server.mjs shows it in the buddy panel's settings card.
+#
+# This hook is tracked in the repo (not .git/hooks) and wired up via
+#   git config core.hooksPath .githooks
+# Run that once per clone (install-remote.sh is local-only and doesn't set it).
+set -euo pipefail
+
+repo="$(git rev-parse --show-toplevel)"
+date="$(date -u +%Y.%m.%d)"
+sha="$(git rev-parse --short HEAD 2>/dev/null || echo init)"
+ver="${date}+${sha}"
+
+printf '%s\n' "$ver" > "$repo/VERSION"
+git add -- "$repo/VERSION"

@@ -28,6 +28,7 @@ FILES=(
   corellium-buddy.service
   server.mjs
   .nvmrc
+  VERSION
   mcp-test-server.mjs
   mcp-servers.example.json
   disarm-mcp-server.mjs

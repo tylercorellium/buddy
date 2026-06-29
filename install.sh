@@ -25,6 +25,7 @@ install_service() {
   local SRC; SRC="$(cd "$(dirname "$0")" && pwd)"
   cp "$SRC/server.mjs" "$DEST/"
   cp "$SRC/.nvmrc" "$DEST/"
+  cp "$SRC/VERSION" "$DEST/" 2>/dev/null || true
   cp "$SRC"/lib/*.mjs "$DEST/lib/"
   # Copy lib subdirectories (e.g. methodologies/).
   for d in "$SRC"/lib/*/; do
