@@ -37,9 +37,11 @@ const corellium = {
 };
 const servers = config.servers || [];
 const existing = servers.find((server) => server?.name === corellium.name);
+const merged = { ...(existing || {}), ...corellium };
+delete merged.allowScheduledReadOnly;
 config.servers = [
   ...servers.filter((server) => server?.name !== corellium.name),
-  { ...(existing || {}), ...corellium },
+  merged,
 ];
 
 fs.mkdirSync(path.dirname(configPath), { recursive: true });

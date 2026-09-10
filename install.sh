@@ -30,6 +30,16 @@ install_service() {
   install -d -o stack -g stack "$DEST" "$DEST/lib" "$DEST/public"
   # Files are expected next to this script (copied via scp into a staging dir).
   local SRC; SRC="$(cd "$(dirname "$0")" && pwd)"
+  local NODE_ACTUAL
+  NODE_ACTUAL="$(cd "$SRC" && /usr/bin/crlm-node -p 'process.versions.node')"
+  [[ "$NODE_ACTUAL" == "22.14.0" ]] || {
+    log "Buddy requires Node 22.14.0 (crlm-node selected $NODE_ACTUAL)"
+    return 1
+  }
+  (cd "$SRC" && /usr/bin/crlm-node -e "const {DatabaseSync}=require('node:sqlite'); const db=new DatabaseSync(':memory:'); db.close()") || {
+    log "Buddy requires node:sqlite DatabaseSync support"
+    return 1
+  }
   cp "$SRC/server.mjs" "$DEST/"
   cp "$SRC/.nvmrc" "$DEST/"
   cp "$SRC/VERSION" "$DEST/" 2>/dev/null || true

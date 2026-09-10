@@ -36,176 +36,31 @@ import { McpHub } from "./lib/mcp.mjs";
 import * as pet from "./lib/pet.mjs";
 import * as convStore from "./lib/convStore.mjs";
 import * as artifactStore from "./lib/artifactStore.mjs";
-import * as researchStore from "./lib/researchStore.mjs";
-import { ResearchSession } from "./lib/research.mjs";
+import { CampaignStore } from "./lib/campaignStore.mjs";
+import { CampaignManager } from "./lib/campaignManager.mjs";
+import { CampaignOrchestrator } from "./lib/campaignOrchestrator.mjs";
+import { Scheduler } from "./lib/scheduler.mjs";
+import { TaskRunner } from "./lib/taskRunner.mjs";
 
 // MCP host: connects to configured MCP servers and exposes their tools to
 // Claude alongside the built-in Corellium tools. Initialized in the background
 // at startup so a slow/broken server never blocks boot.
 const mcpHub = new McpHub();
 
-// Live research sessions keyed by sessionId. A session's orchestrator loop runs
-// detached from any single HTTP request: closing the chat window (or switching
-// devices) only drops a stream subscriber, never the run. State is mirrored to
-// researchStore so a session can be listed and reconnected from any device by
-// the same Corellium identity, and survives the window closing.
-const liveSessions = new Map();
-
-// Token-level streaming deltas are fanned out to live subscribers but not
-// buffered/persisted — the structural events carry the durable content, and
-// keeping deltas out keeps the replay buffer and on-disk file bounded.
-const STREAM_DELTA = new Set(["orchestrator_text", "subagent_text"]);
-const PERSIST_THROTTLE_MS = 1500;
-// How long a finished session lingers in memory for late reconnects before we
-// drop it and fall back to the persisted file.
-const FINISHED_TTL_MS = 60000;
-
-class LiveResearch {
-  constructor({ id, identity, instanceId, objective }) {
-    this.id = id;
-    this.identity = identity;
-    this.instanceId = instanceId;
-    this.objective = objective;
-    this.status = "running";
-    this.startedAt = Date.now();
-    this.events = [];            // structural events, for replay to new subscribers
-    this.subscribers = new Set(); // live SSE response streams
-    this.summary = null;
-    this.keyFindings = [];
-    this.usage = null;           // latest cumulative token usage from the run
-    this.ac = new AbortController();
-    this._persistTimer = null;
-    this._dirty = false;
-  }
-
-  // Surface the interesting internal events to the journal: methodology pick,
-  // sub-agent lifecycle, device-lock waits, and every tool call (orchestrator +
-  // sub-agents). Token-delta events are skipped — they carry no new structure.
-  logEvent(event) {
-    const sid = this.id;
-    switch (event.type) {
-      case "methodology_selected":
-        log.info(`research methodology id=${sid} name=${event.name}`);
-        break;
-      case "subagent_start":
-        log.info(
-          `research subagent start id=${sid} agent=${event.agentId} ${event.exclusivity} task=${JSON.stringify(truncate(event.task))}`
-        );
-        break;
-      case "subagent_status":
-        if (event.status === "waiting_for_device")
-          log.info(`research subagent id=${sid} agent=${event.agentId} waiting for device lock`);
-        break;
-      case "subagent_complete":
-        log.info(`research subagent done id=${sid} agent=${event.agentId}`);
-        break;
-      case "subagent_error":
-        log.warn(`research subagent error id=${sid} agent=${event.agentId}: ${event.error}`);
-        break;
-      case "orchestrator_tool":
-        log.info(`research tool id=${sid} agent=orchestrator name=${event.name}`);
-        break;
-      case "findings_recorded":
-        log.info(
-          `research findings id=${sid} +${event.findings?.length || 0} ledger=${event.total}`
-        );
-        break;
-      case "subagent_tool":
-        log.info(`research tool id=${sid} agent=${event.agentId} name=${event.name}`);
-        break;
-      case "error":
-        log.warn(`research error id=${sid}: ${event.message}`);
-        break;
-    }
-  }
-
-  // Fan out to live subscribers, buffer structural events, throttle-persist.
-  emit(event) {
-    this.logEvent(event);
-    for (const res of this.subscribers) {
-      if (!res.writableEnded) {
-        try { res.write(`data: ${JSON.stringify(event)}\n\n`); } catch { /* dropped */ }
-      }
-    }
-    if (event.type === "research_complete") {
-      this.summary = event.summary || null;
-      this.keyFindings = event.keyFindings || [];
-    }
-    if (event.type === "usage") {
-      // Cumulative — keep only the latest as a field rather than buffering each.
-      this.usage = event.usage;
-      this._schedulePersist();
-      return;
-    }
-    if (!STREAM_DELTA.has(event.type)) {
-      this.events.push(event);
-      this._schedulePersist();
-    }
-  }
-
-  _schedulePersist() {
-    this._dirty = true;
-    if (this._persistTimer) return;
-    this._persistTimer = setTimeout(() => {
-      this._persistTimer = null;
-      if (this._dirty) this.persist();
-    }, PERSIST_THROTTLE_MS);
-  }
-
-  persist() {
-    this._dirty = false;
-    researchStore.saveSession(this.identity, {
-      id: this.id,
-      instanceId: this.instanceId,
-      objective: this.objective,
-      status: this.status,
-      startedAt: this.startedAt,
-      updatedAt: Date.now(),
-      summary: this.summary,
-      keyFindings: this.keyFindings,
-      usage: this.usage,
-      events: this.events,
-    });
-  }
-
-  // Replay buffered events to a freshly-attached stream, then keep it live if
-  // the run is still going; if already finished, close after the replay.
-  addSubscriber(res) {
-    for (const event of this.events) {
-      if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
-    }
-    if (this.usage && !res.writableEnded) {
-      res.write(`data: ${JSON.stringify({ type: "usage", usage: this.usage })}\n\n`);
-    }
-    if (researchStore.TERMINAL.has(this.status)) {
-      if (!res.writableEnded) res.end();
-      return;
-    }
-    this.subscribers.add(res);
-  }
-
-  removeSubscriber(res) {
-    this.subscribers.delete(res);
-  }
-
-  finish(status) {
-    this.status = status;
-    const durSec = Math.round((Date.now() - this.startedAt) / 1000);
-    const tokens = this.usage
-      ? `tokens_in=${this.usage.input ?? "?"} tokens_out=${this.usage.output ?? "?"} tokens_total=${this.usage.total ?? "?"}`
-      : "tokens=n/a";
-    log.info(`research ${status} id=${this.id} dur=${durSec}s ${tokens}`);
-    if (this._persistTimer) { clearTimeout(this._persistTimer); this._persistTimer = null; }
-    this.persist();
-    for (const res of this.subscribers) {
-      if (!res.writableEnded) res.end();
-    }
-    this.subscribers.clear();
-    setTimeout(() => {
-      if (liveSessions.get(this.id) === this) liveSessions.delete(this.id);
-    }, FINISHED_TTL_MS);
-  }
-}
+const campaignStore = new CampaignStore();
+const scheduler = new Scheduler({
+  store: campaignStore,
+  taskRunner: new TaskRunner(),
+  resolveRuntime: resolveCampaignRuntime,
+  logger: log,
+});
+const campaignManager = new CampaignManager({
+  store: campaignStore,
+  scheduler,
+  orchestrator: new CampaignOrchestrator(),
+  resolveRuntime: resolveCampaignRuntime,
+  logger: log,
+});
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -322,6 +177,41 @@ function buildInstanceSummary(info) {
   if (info.agent && info.agent.info) parts.push(`Agent: ${info.agent.info}`);
   parts.push(`Instance ID: ${info.id}`);
   return parts.join("\n");
+}
+
+async function resolveCampaignRuntime({ campaign, purpose }) {
+  const identity = campaign.owner_identity;
+  const instanceId = campaign.instance_id;
+  const key = store.getRecord(identity);
+  if (!key?.apiKey) throw new Error("No Anthropic API key is configured for the campaign owner");
+
+  const token = campaignStore.getCredential(identity, instanceId);
+  if (!token && purpose !== "planning") {
+    throw new Error("No dedicated Corellium campaign token is configured");
+  }
+
+  let instanceSummary = `Instance ID: ${instanceId}`;
+  if (token) {
+    const instance = await corellium.getInstance(token, instanceId);
+    instanceSummary = buildInstanceSummary(instance);
+    await mcpHub.ensureReady(token);
+  }
+  const toolDefs = [...TOOL_DEFS, ...mcpHub.toolDefs()];
+  const context = { token, instanceId, identity };
+  const dispatch = (name, input) => {
+    if (!token) return Promise.resolve({ ok: false, content: "Campaign execution requires a dedicated Corellium token" });
+    return mcpHub.handles(name)
+      ? mcpHub.call(name, input, context)
+      : runTool(name, input, context);
+  };
+  return {
+    apiKey: key.apiKey,
+    model: key.model || DEFAULT_MODEL,
+    baseUrl: key.baseUrl,
+    instanceSummary,
+    toolDefs,
+    dispatch,
+  };
 }
 
 // Load the pet, apply time-decay, persist the new tick, and return it.
@@ -608,195 +498,260 @@ async function handleConversationDelete(req, res, url, convId) {
   sendJson(res, ok ? 200 : 404, { ok });
 }
 
-// Start a research session. The orchestrator loop runs detached from this
-// request — we respond immediately with the sessionId, and the client attaches
-// to GET /api/research/:id/stream to watch it. Closing that stream (or the whole
-// window) does not stop the run.
-async function handleResearch(req, res) {
-  let payload;
-  try {
-    payload = JSON.parse(await readBody(req));
-  } catch (e) {
-    return sendJson(res, 400, { error: `Bad request body: ${e.message}` });
-  }
-  const { instanceId, objective, priorSummary } = payload || {};
-  if (!instanceId || !objective || typeof objective !== "string" || !objective.trim()) {
-    return sendJson(res, 400, { error: "instanceId and objective are required" });
-  }
-
-  const auth = await authorize(req, res, instanceId);
-  if (!auth) return;
-
-  const rec = store.getRecord(auth.identity);
-  if (!rec || !rec.apiKey) {
-    return sendJson(res, 412, { error: "No Anthropic API key set for this user." });
-  }
-  const model = rec.model || DEFAULT_MODEL;
-  const summary = buildInstanceSummary(auth.instance);
-
-  const id = researchStore.generateId();
-  const live = new LiveResearch({
-    id,
-    identity: auth.identity,
-    instanceId,
-    objective: objective.trim(),
-  });
-  liveSessions.set(id, live);
-  live.persist(); // appear in lists immediately, even before the first event
-  log.info(
-    `research start id=${id} user=${shortId(auth.identity)} model=${model} obj=${JSON.stringify(objective.trim())}`
-  );
-
-  // Build the tool surface up front so the detached run has everything it needs.
-  await mcpHub.ensureReady(auth.token);
-  const allToolDefs = [...TOOL_DEFS, ...mcpHub.toolDefs()];
-  const ctx = { token: auth.token, instanceId, identity: auth.identity };
-  const dispatch = (name, input) =>
-    mcpHub.handles(name) ? mcpHub.call(name, input, ctx) : runTool(name, input, ctx);
-
-  const session = new ResearchSession({
-    apiKey: rec.apiKey,
-    model,
-    baseUrl: rec.baseUrl,
-    instanceSummary: summary,
-    allToolDefs,
-    dispatch,
-    emit: (event) => live.emit(event),
-    signal: live.ac.signal,
-  });
-
-  // Fire-and-forget: the run owns its own lifecycle from here.
-  session
-    .run(objective.trim(), priorSummary || null)
-    .then(() => live.finish(live.ac.signal.aborted ? "stopped" : "complete"))
-    .catch((e) => {
-      if (!live.ac.signal.aborted) {
-        log.error(`research failed id=${id}: ${e.message}`);
-        live.emit({ type: "error", message: e.message });
-      }
-      live.finish(live.ac.signal.aborted ? "stopped" : "error");
-    });
-
-  sendJson(res, 200, { sessionId: id });
+function campaignErrorStatus(error) {
+  if (error?.code === "REVISION_CONFLICT" || error?.code === "INVALID_LIFECYCLE") return 409;
+  if (error?.code === "INVALID_TASK_GRAPH" || error?.validationErrors) return 400;
+  if (/required|must be|invalid|unknown tool/i.test(error?.message || "")) return 400;
+  return 500;
 }
 
-// Subscribe to a session's event stream: replay what's happened so far, then
-// stream live updates. Disconnecting only detaches this subscriber.
-async function handleResearchStream(req, res, url, id) {
-  const instanceId = url.searchParams.get("instanceId");
-  const auth = await authorize(req, res, instanceId);
-  if (!auth) return;
+function sendCampaignError(res, error) {
+  sendJson(res, campaignErrorStatus(error), {
+    error: error?.message || String(error),
+    validationErrors: error?.validationErrors || undefined,
+  });
+}
 
+async function parseJsonBody(req, res) {
+  try {
+    return JSON.parse(await readBody(req));
+  } catch (error) {
+    sendJson(res, 400, { error: `Bad request body: ${error.message}` });
+    return null;
+  }
+}
+
+async function campaignAuth(req, res, instanceId) {
+  if (!instanceId) {
+    sendJson(res, 400, { error: "instanceId is required" });
+    return null;
+  }
+  return authorize(req, res, instanceId);
+}
+
+async function currentToolNames(token) {
+  await mcpHub.ensureReady(token);
+  return [...TOOL_DEFS, ...mcpHub.toolDefs()].map((tool) => tool.name);
+}
+
+async function handleCampaignCreate(req, res) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const { instanceId } = payload;
+  const objective = typeof payload.objective === "string" ? payload.objective.trim() : "";
+  if (!objective) return sendJson(res, 400, { error: "instanceId and objective are required" });
+  const auth = await campaignAuth(req, res, instanceId);
+  if (!auth) return;
+  if (!store.getRecord(auth.identity)?.apiKey) {
+    return sendJson(res, 412, { error: "No Anthropic API key set for this user." });
+  }
+  try {
+    const campaign = campaignManager.create({
+      ownerIdentity: auth.identity,
+      instanceId,
+      objective,
+      checkpointThreshold: payload.checkpointThreshold,
+    });
+    sendJson(res, 202, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignList(req, res, url) {
+  const instanceId = url.searchParams.get("instanceId");
+  const auth = await campaignAuth(req, res, instanceId);
+  if (!auth) return;
+  sendJson(res, 200, campaignManager.list(auth.identity, instanceId));
+}
+
+async function ownedCampaign(req, res, url, id, body) {
+  const instanceId = body?.instanceId || url.searchParams.get("instanceId");
+  const auth = await campaignAuth(req, res, instanceId);
+  if (!auth) return null;
+  const campaign = campaignManager.get(auth.identity, id);
+  if (!campaign || campaign.instanceId !== instanceId) {
+    sendJson(res, 404, { error: "Campaign not found" });
+    return null;
+  }
+  return { auth, campaign, instanceId };
+}
+
+async function handleCampaignGet(req, res, url, id) {
+  const owned = await ownedCampaign(req, res, url, id);
+  if (!owned) return;
+  sendJson(res, 200, owned.campaign);
+}
+
+async function handleCampaignUpdate(req, res, url, id) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, id, payload);
+  if (!owned) return;
+  try {
+    const campaign = campaignManager.update(owned.auth.identity, id, {
+      objective: payload.objective,
+      checkpointThreshold: payload.checkpointThreshold,
+    }, payload.revision);
+    sendJson(res, 200, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignTransition(req, res, url, id, action) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, id, payload);
+  if (!owned) return;
+  try {
+    let campaign;
+    if (action === "approve") {
+      if (!campaignStore.credentialIsSet(owned.auth.identity, owned.instanceId)) {
+        return sendJson(res, 412, { error: "A dedicated Corellium campaign token is required before approval." });
+      }
+      if (!store.getRecord(owned.auth.identity)?.apiKey) {
+        return sendJson(res, 412, { error: "No Anthropic API key set for this user." });
+      }
+      const tools = await currentToolNames(owned.auth.token);
+      campaign = campaignManager.approve(owned.auth.identity, id, payload.revision, tools);
+    } else {
+      campaign = campaignManager.transition(owned.auth.identity, id,
+        action === "reject" ? "rejected" : "cancelled", {
+          expectedRevision: payload.revision,
+          reason: payload.reason,
+        });
+    }
+    sendJson(res, 200, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignDelete(req, res, url, id) {
+  const owned = await ownedCampaign(req, res, url, id);
+  if (!owned) return;
+  const deleted = campaignManager.delete(owned.auth.identity, id);
+  sendJson(res, deleted ? 200 : 409, deleted ? { ok: true } : { error: "Only terminal campaigns can be deleted" });
+}
+
+function taskInput(payload) {
+  return {
+    key: payload.key,
+    title: payload.title,
+    instructions: payload.instructions,
+    context: payload.context,
+    dependencies: payload.dependencies,
+    allowedTools: payload.allowedTools,
+    resources: payload.resources,
+    priority: payload.priority,
+    maxAttempts: payload.maxAttempts,
+  };
+}
+
+async function handleCampaignTaskCreate(req, res, url, campaignId) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, campaignId, payload);
+  if (!owned) return;
+  try {
+    const tools = await currentToolNames(owned.auth.token);
+    const campaign = campaignManager.createTask(owned.auth.identity, campaignId, taskInput(payload), payload.revision, tools);
+    sendJson(res, 201, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignTaskUpdate(req, res, url, campaignId, taskId) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, campaignId, payload);
+  if (!owned) return;
+  try {
+    const tools = await currentToolNames(owned.auth.token);
+    const campaign = campaignManager.updateTask(owned.auth.identity, campaignId, taskId, taskInput(payload), payload.revision, tools);
+    if (!campaign) return sendJson(res, 404, { error: "Task not found" });
+    sendJson(res, 200, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignTaskTransition(req, res, url, campaignId, taskId, action) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, campaignId, payload);
+  if (!owned) return;
+  try {
+    const tools = await currentToolNames(owned.auth.token);
+    const campaign = campaignManager.transitionTask(
+      owned.auth.identity,
+      campaignId,
+      taskId,
+      action === "reject" ? "rejected" : "cancelled",
+      { expectedRevision: payload.revision, knownTools: tools, reason: payload.reason }
+    );
+    if (!campaign) return sendJson(res, 404, { error: "Task not found" });
+    sendJson(res, 200, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignStream(req, res, url, id) {
+  const owned = await ownedCampaign(req, res, url, id);
+  if (!owned) return;
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
   });
-  const hb = setInterval(() => {
+  const unsubscribe = campaignManager.subscribe(
+    owned.auth.identity,
+    id,
+    res,
+    Number(url.searchParams.get("after")) || 0
+  );
+  if (!unsubscribe || res.writableEnded) return;
+  const heartbeat = setInterval(() => {
     if (!res.writableEnded) res.write(": ping\n\n");
   }, 15000);
-
-  const live = liveSessions.get(id);
-  if (live && live.identity === auth.identity) {
-    live.addSubscriber(res);
-    // A finished session is replayed-then-closed inside addSubscriber.
-    if (res.writableEnded) { clearInterval(hb); return; }
-    req.on("close", () => {
-      live.removeSubscriber(res);
-      clearInterval(hb);
-    });
-    return;
-  }
-
-  // Not live in memory — replay from disk if this identity owns it, then close.
-  const rec = researchStore.loadSession(auth.identity, id);
-  if (!rec) {
-    if (!res.writableEnded) {
-      res.write(`data: ${JSON.stringify({ type: "error", message: "Session not found" })}\n\n`);
-      res.end();
-    }
-    clearInterval(hb);
-    return;
-  }
-  for (const event of rec.events || []) {
-    if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
-  }
-  if (rec.usage && !res.writableEnded) {
-    res.write(`data: ${JSON.stringify({ type: "usage", usage: rec.usage })}\n\n`);
-  }
-  if (!res.writableEnded) res.end();
-  clearInterval(hb);
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  });
 }
 
-async function handleResearchList(req, res, url) {
+async function handleAutomationCredentialGet(req, res, url) {
   const instanceId = url.searchParams.get("instanceId");
-  const auth = await authorize(req, res, instanceId);
+  const auth = await campaignAuth(req, res, instanceId);
   if (!auth) return;
-  const list = researchStore.listSessions(auth.identity, instanceId);
-  // A live session is authoritative for its status (the file lags by the
-  // persist throttle).
-  for (const item of list) {
-    const live = liveSessions.get(item.id);
-    if (live && live.identity === auth.identity) {
-      item.status = live.status;
-      if (live.usage) item.usage = live.usage;
-    }
-  }
-  sendJson(res, 200, list);
+  sendJson(res, 200, { isSet: campaignStore.credentialIsSet(auth.identity, instanceId) });
 }
 
-async function handleResearchGet(req, res, url, id) {
-  const instanceId = url.searchParams.get("instanceId");
-  const auth = await authorize(req, res, instanceId);
+async function handleAutomationCredentialPost(req, res) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const { instanceId } = payload;
+  const token = typeof payload.token === "string" ? payload.token.trim() : "";
+  if (!token) return sendJson(res, 400, { error: "instanceId and token are required" });
+  const auth = await campaignAuth(req, res, instanceId);
   if (!auth) return;
-  const live = liveSessions.get(id);
-  if (live && live.identity === auth.identity) {
-    return sendJson(res, 200, {
-      id: live.id,
-      instanceId: live.instanceId,
-      objective: live.objective,
-      status: live.status,
-      startedAt: live.startedAt,
-      updatedAt: Date.now(),
-      summary: live.summary,
-      keyFindings: live.keyFindings,
-      usage: live.usage,
-      events: live.events,
-    });
-  }
-  const rec = researchStore.loadSession(auth.identity, id);
-  if (!rec) return sendJson(res, 404, { error: "Session not found" });
-  sendJson(res, 200, rec);
-}
-
-async function handleResearchDelete(req, res, url, id) {
-  const instanceId = url.searchParams.get("instanceId");
-  const auth = await authorize(req, res, instanceId);
-  if (!auth) return;
-  const live = liveSessions.get(id);
-  if (live && live.identity === auth.identity) {
-    live.ac.abort();
-  }
-  const ok = researchStore.deleteSession(auth.identity, id);
-  sendJson(res, ok ? 200 : 404, { ok });
-}
-
-async function handleResearchStop(req, res) {
-  let payload;
   try {
-    payload = JSON.parse(await readBody(req));
-  } catch {
-    payload = {};
+    await corellium.getInstance(token, instanceId);
+    campaignStore.setCredential(auth.identity, instanceId, token);
+    sendJson(res, 200, { isSet: true });
+  } catch (error) {
+    sendJson(res, error.status || 403, { error: `Automation token validation failed: ${error.message}` });
   }
-  const { sessionId, instanceId } = payload || {};
-  const auth = await authorize(req, res, instanceId);
+}
+
+async function handleAutomationCredentialDelete(req, res, url) {
+  const instanceId = url.searchParams.get("instanceId");
+  const auth = await campaignAuth(req, res, instanceId);
   if (!auth) return;
-  const live = liveSessions.get(sessionId);
-  if (!live || live.identity !== auth.identity) {
-    return sendJson(res, 404, { error: "No active research session with that id." });
-  }
-  live.ac.abort();
-  sendJson(res, 200, { ok: true });
+  sendJson(res, 200, { ok: campaignStore.deleteCredential(auth.identity, instanceId) });
 }
 
 // Routes we don't want in the access log: static assets, the health probe, and
@@ -823,15 +778,32 @@ const server = http.createServer(async (req, res) => {
     if (route === "/api/key" && req.method === "POST") return handleKeyPost(req, res);
     if (route === "/api/pet" && req.method === "GET") return handlePetGet(req, res, url);
     if (route === "/api/chat" && req.method === "POST") return handleChat(req, res);
-    if (route === "/api/research" && req.method === "POST") return handleResearch(req, res);
-    if (route === "/api/research" && req.method === "GET") return handleResearchList(req, res, url);
-    if (route === "/api/research/stop" && req.method === "POST") return handleResearchStop(req, res);
-    const rsStreamMatch = route.match(/^\/api\/research\/([a-z0-9-]+)\/stream$/);
-    if (rsStreamMatch && req.method === "GET") return handleResearchStream(req, res, url, rsStreamMatch[1]);
-    const rsMatch = route.match(/^\/api\/research\/([a-z0-9-]+)$/);
-    if (rsMatch) {
-      if (req.method === "GET") return handleResearchGet(req, res, url, rsMatch[1]);
-      if (req.method === "DELETE") return handleResearchDelete(req, res, url, rsMatch[1]);
+    if (route === "/api/campaigns") {
+      if (req.method === "GET") return handleCampaignList(req, res, url);
+      if (req.method === "POST") return handleCampaignCreate(req, res);
+    }
+    if (route === "/api/automation-credential") {
+      if (req.method === "GET") return handleAutomationCredentialGet(req, res, url);
+      if (req.method === "POST") return handleAutomationCredentialPost(req, res);
+      if (req.method === "DELETE") return handleAutomationCredentialDelete(req, res, url);
+    }
+    const campaignStreamMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/stream$/);
+    if (campaignStreamMatch && req.method === "GET") return handleCampaignStream(req, res, url, campaignStreamMatch[1]);
+    const campaignTaskTransitionMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/tasks\/([a-z0-9-]+)\/(reject|cancel)$/);
+    if (campaignTaskTransitionMatch && req.method === "POST") {
+      return handleCampaignTaskTransition(req, res, url, campaignTaskTransitionMatch[1], campaignTaskTransitionMatch[2], campaignTaskTransitionMatch[3]);
+    }
+    const campaignTaskMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/tasks\/([a-z0-9-]+)$/);
+    if (campaignTaskMatch && req.method === "PATCH") return handleCampaignTaskUpdate(req, res, url, campaignTaskMatch[1], campaignTaskMatch[2]);
+    const campaignTasksMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/tasks$/);
+    if (campaignTasksMatch && req.method === "POST") return handleCampaignTaskCreate(req, res, url, campaignTasksMatch[1]);
+    const campaignTransitionMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/(approve|reject|cancel)$/);
+    if (campaignTransitionMatch && req.method === "POST") return handleCampaignTransition(req, res, url, campaignTransitionMatch[1], campaignTransitionMatch[2]);
+    const campaignMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)$/);
+    if (campaignMatch) {
+      if (req.method === "GET") return handleCampaignGet(req, res, url, campaignMatch[1]);
+      if (req.method === "PATCH") return handleCampaignUpdate(req, res, url, campaignMatch[1]);
+      if (req.method === "DELETE") return handleCampaignDelete(req, res, url, campaignMatch[1]);
     }
     if (route === "/api/health") return sendJson(res, 200, { ok: true });
     if (route === "/api/conversations" && req.method === "GET") return handleConversationsList(req, res, url);
@@ -861,18 +833,23 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   const stateDir = process.env.BUDDY_STATE_DIR || "/var/lib/corellium-buddy";
   log.info(`corellium-buddy listening on http://${HOST}:${PORT} state=${stateDir} loglevel=${LEVEL}`);
-  // Any persisted session still marked "running" is from a previous process —
-  // its loop didn't survive the restart, so mark it interrupted rather than
-  // leaving it perpetually "live". (liveSessions is empty at cold boot.)
-  try {
-    const fixed = researchStore.reconcileOnBoot(new Set(liveSessions.keys()));
-    if (fixed) log.info(`reconciled ${fixed} interrupted research session(s)`);
-  } catch (e) {
-    log.error(`research reconcile error: ${e.message}`);
-  }
-  // Connect to MCP servers in the background; tools appear once ready.
+  // Resolve the current MCP catalog before campaign recovery so queued tasks are
+  // checked against the same tool surface they will execute with.
   mcpHub
     .init()
-    .then(() => log.info(`mcp ready: ${mcpHub.toolDefs().length} tool(s) available`))
-    .catch((e) => log.error(`mcp init error: ${e.message}`));
+    .then(async () => {
+      log.info(`mcp ready: ${mcpHub.toolDefs().length} tool(s) available`);
+      await scheduler.start();
+      log.info("campaign scheduler ready");
+    })
+    .catch((e) => log.error(`startup service error: ${e.message}`));
 });
+
+function shutdown() {
+  scheduler.stop();
+  campaignStore.close();
+  server.close(() => process.exit(0));
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

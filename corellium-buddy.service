@@ -14,7 +14,7 @@ Environment = BUDDY_STATE_DIR=/var/lib/corellium-buddy
 # MCP traffic and other verbose lines; lower to warn to quiet the access log.
 Environment = BUDDY_LOG_LEVEL=info
 WorkingDirectory = /usr/share/corellium/buddy
-# crlm-node picks the Node version from the buddy dir's .nvmrc (22), via nvm —
+# crlm-node picks the Node version from the buddy dir's .nvmrc (22.14.0), via nvm —
 # the same launcher the frontend uses. Avoids the old system /usr/bin/node (v12).
 ExecStart = /usr/bin/crlm-node /usr/share/corellium/buddy/server.mjs
 User = stack

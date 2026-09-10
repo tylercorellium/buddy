@@ -182,20 +182,34 @@ const els = {
   xpChip: $("#xp-chip"),
   xpbar: document.querySelector(".xpbar i"),
   hintsToggle: $("#hints-toggle"),
-  researchBtn: $("#research-btn"),
-  researchModal: $("#research-modal"),
-  researchInput: $("#research-input"),
-  researchStartBtn: $("#research-start"),
-  researchCancelBtn: $("#research-cancel"),
-  research: $("#research"),
-  researchTitle: $("#research-title"),
-  researchTokens: $("#research-tokens"),
-  researchStopBtn: $("#research-stop-btn"),
-  researchBackBtn: $("#research-back-btn"),
-  researchBody: $("#research-body"),
-  researchList: $("#research-list"),
-  researchListBody: $("#research-list-body"),
-  researchNewBtn: $("#research-new-btn"),
+  campaignsBtn: $("#campaigns-btn"),
+  campaign: $("#campaign"),
+  campaignTitle: $("#campaign-title"),
+  campaignBackBtn: $("#campaign-back-btn"),
+  campaignBody: $("#campaign-body"),
+  campaignList: $("#campaign-list"),
+  campaignListBody: $("#campaign-list-body"),
+  campaignNewBtn: $("#campaign-new-btn"),
+  campaignModal: $("#campaign-modal"),
+  campaignObjective: $("#campaign-objective"),
+  campaignToken: $("#campaign-token"),
+  campaignTokenState: $("#campaign-token-state"),
+  campaignCreateBtn: $("#campaign-create"),
+  campaignModalCancelBtn: $("#campaign-modal-cancel"),
+  campaignModalNote: $("#campaign-modal-note"),
+  taskModal: $("#task-modal"),
+  taskModalTitle: $("#task-modal-title"),
+  taskKey: $("#task-key"),
+  taskTitle: $("#task-title"),
+  taskInstructions: $("#task-instructions"),
+  taskDependencies: $("#task-dependencies"),
+  taskTools: $("#task-tools"),
+  taskResources: $("#task-resources"),
+  taskPriority: $("#task-priority"),
+  taskMaxAttempts: $("#task-max-attempts"),
+  taskSaveBtn: $("#task-save"),
+  taskModalCancelBtn: $("#task-modal-cancel"),
+  taskModalNote: $("#task-modal-note"),
 };
 
 // ---- Mascot controller -----------------------------------------------------
@@ -528,13 +542,13 @@ window.addEventListener("message", (e) => {
 });
 
 // ---- Panel switching -------------------------------------------------------
-// Only one of log / history / artifacts / research / research-list can be visible at once.
+// Only one main panel can be visible at once.
 function showPanel(which) {
   els.log.classList.toggle("hidden", which !== "log");
   els.history.classList.toggle("hidden", which !== "history");
   els.artifacts.classList.toggle("hidden", which !== "artifacts");
-  els.research.classList.toggle("hidden", which !== "research");
-  els.researchList.classList.toggle("hidden", which !== "research-list");
+  els.campaign.classList.toggle("hidden", which !== "campaign");
+  els.campaignList.classList.toggle("hidden", which !== "campaign-list");
 }
 
 // ---- Artifacts -------------------------------------------------------------
@@ -832,617 +846,596 @@ async function sendMessage(text) {
   }
 }
 
-// ---- Research dashboard ----------------------------------------------------
-// Sessions run detached on the server; the browser is just a viewer that
-// subscribes to a session's event stream. Closing the window or switching
-// devices only drops the subscriber — the run continues server-side and can be
-// reattached from anywhere by the same identity.
-let viewingSessionId = null; // session currently shown in #research-body
+// ---- Campaigns -------------------------------------------------------------
+// Campaign state is authoritative on the server. SSE only tells us when to
+// rehydrate, which also makes reload/reconnect behavior deterministic.
+const campaigns = new Map();
+let viewingCampaignId = null;
+let campaignStreamAbort = null;
+let campaignRefreshTimer = null;
+let editingTaskId = null;
 
-// id → { id, objective, startedAt, status, container, summary, keyFindings,
-//        streaming (a stream reader is attached), loaded (terminal + replayed) }
-const researchSessions = new Map();
+const REVIEW_STATUSES = new Set(["awaiting_approval"]);
+const TERMINAL_CAMPAIGN_STATUSES = new Set(["completed", "failed", "rejected", "cancelled"]);
+const TASK_TERMINAL = new Set(["succeeded", "failed", "rejected", "cancelled"]);
 
-function viewedContainer() {
-  const s = researchSessions.get(viewingSessionId);
-  return s ? s.container : null;
+function campaignStatusClass(status) {
+  return String(status || "unknown").replace(/[^a-z0-9_-]/gi, "-");
 }
 
-// Scroll the panel only if the event belongs to the session on screen.
-function scrollResearchIfViewing(session) {
-  if (session.id === viewingSessionId) {
-    els.researchBody.scrollTop = els.researchBody.scrollHeight;
+function campaignRequest(path, options = {}) {
+  const headers = { Authorization: `Bearer ${ctx.token}`, ...(options.headers || {}) };
+  if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  return fetch(`/buddy/api${path}`, { ...options, headers });
+}
+
+async function campaignJson(path, options = {}) {
+  const res = await campaignRequest(path, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const error = new Error(data.error || `HTTP ${res.status}`);
+    error.status = res.status;
+    error.details = data;
+    throw error;
   }
+  return data;
 }
 
-// Compact token count: 950 → "950", 12300 → "12.3k", 4_500_000 → "4.5M".
-function formatTokens(n) {
-  if (!n || n < 0) return "0";
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
-  return (n / 1_000_000).toFixed(1).replace(/\.0$/, "") + "M";
+function campaignTasks(campaign) {
+  return Array.isArray(campaign.tasks) ? campaign.tasks : [];
 }
 
-// Update the header token badge for whichever session is on screen.
-function updateResearchTokensHeader(session) {
-  if (!session || session.id !== viewingSessionId) return;
-  const total = session.usage?.total || 0;
-  if (total > 0) {
-    els.researchTokens.textContent = `⛁ ${formatTokens(total)} tok`;
-    els.researchTokens.classList.remove("hidden");
-  } else {
-    els.researchTokens.classList.add("hidden");
-  }
+function campaignCheckpoints(campaign) {
+  return Array.isArray(campaign.checkpoints) ? campaign.checkpoints : [];
 }
 
-function openResearchSession(id) {
-  const session = researchSessions.get(id);
-  if (!session) return;
-  viewingSessionId = id;
-  els.researchBody.replaceChildren(session.container);
-  const short = session.objective.length > 38
-    ? session.objective.slice(0, 38) + "…"
-    : session.objective;
-  els.researchTitle.textContent = short;
-  els.researchStopBtn.classList.toggle("hidden", session.status !== "running");
-  updateResearchTokensHeader(session);
-  // Pull the session's history/live stream if we haven't already. Running
-  // sessions stay subscribed in the background so their cards keep updating.
-  if (!session.loaded && !session.streaming) subscribeResearch(session);
+function taskDependencies(task) {
+  const deps = task.dependencies || task.dependsOn || task.depends_on || [];
+  return deps.map((d) => typeof d === "string" ? d : d.taskKey || d.key || d.id).filter(Boolean);
 }
 
-// Fetch the server's session list and merge it into the local map so sessions
-// survive reloads and appear across devices.
-async function loadResearchList() {
-  if (!instanceId || !ctx.token) return;
-  try {
-    const res = await fetch(`/buddy/api/research?instanceId=${encodeURIComponent(instanceId)}`, {
-      headers: { Authorization: `Bearer ${ctx.token}` },
-    });
-    if (!res.ok) return;
-    const list = await res.json();
-    for (const item of list) {
-      const existing = researchSessions.get(item.id);
-      if (existing) {
-        // Don't clobber a session whose live stream is the source of truth.
-        if (!existing.streaming) {
-          existing.status = item.status;
-          if (item.usage) existing.usage = item.usage;
-        }
-        continue;
-      }
-      const container = document.createElement("div");
-      container.className = "rc-session-root";
-      researchSessions.set(item.id, {
-        id: item.id,
-        objective: item.objective || "(untitled)",
-        startedAt: item.startedAt || item.updatedAt || Date.now(),
-        status: item.status,
-        container,
-        summary: item.summary || null,
-        keyFindings: [],
-        usage: item.usage || null,
-        streaming: false,
-        loaded: false,
-      });
+function taskResources(task) {
+  return Array.isArray(task.resources) ? task.resources : [];
+}
+
+function taskResult(task) {
+  if (task.result) return task.result;
+  if (Array.isArray(task.results)) return task.results.at(-1) || null;
+  return null;
+}
+
+function campaignCounts(campaign) {
+  const tasks = campaignTasks(campaign);
+  const counts = { ready: 0, running: 0, blocked: 0, succeeded: 0, failed: 0, pending: 0 };
+  for (const task of tasks) {
+    if (task.status === "running") counts.running++;
+    else if (task.status === "succeeded") counts.succeeded++;
+    else if (task.status === "failed") counts.failed++;
+    else if (task.status === "ready") counts.ready++;
+    else if (["pending", "draft"].includes(task.status)) {
+      counts.pending++;
+      if (task.blockedReason || taskDependencies(task).length) counts.blocked++;
+      else counts.ready++;
     }
-  } catch { /* best-effort */ }
+  }
+  return { ...counts, total: tasks.length };
 }
 
-function renderResearchList() {
-  const sessions = [...researchSessions.values()].sort((a, b) => b.startedAt - a.startedAt);
-  if (!sessions.length) {
-    els.researchListBody.innerHTML = '<div class="history-empty">no research sessions yet — click + new to start one</div>';
+async function loadCampaigns() {
+  if (!instanceId || !ctx.token) return [];
+  const data = await campaignJson(`/campaigns?instanceId=${encodeURIComponent(instanceId)}`);
+  const list = Array.isArray(data) ? data : data.campaigns || [];
+  for (const campaign of list) {
+    const prior = campaigns.get(campaign.id) || {};
+    campaigns.set(campaign.id, { ...prior, ...campaign });
+  }
+  return list;
+}
+
+async function loadCampaign(id) {
+  const campaign = await campaignJson(`/campaigns/${encodeURIComponent(id)}?instanceId=${encodeURIComponent(instanceId)}`);
+  campaigns.set(id, campaign);
+  return campaign;
+}
+
+function formatCampaignCounts(campaign) {
+  const c = campaign.counts || campaignCounts(campaign);
+  const parts = [];
+  if (c.ready) parts.push(`${c.ready} ready`);
+  if (c.running) parts.push(`${c.running} running`);
+  if (c.blocked) parts.push(`${c.blocked} blocked`);
+  if (c.succeeded) parts.push(`${c.succeeded} done`);
+  if (c.failed) parts.push(`${c.failed} failed`);
+  return parts.join(" · ") || `${c.total || 0} tasks`;
+}
+
+function renderCampaignList() {
+  const list = [...campaigns.values()].sort((a, b) =>
+    (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+  els.campaignListBody.replaceChildren();
+  if (!list.length) {
+    els.campaignListBody.innerHTML = '<div class="history-empty">no campaigns yet — create an objective to plan a task graph</div>';
     return;
   }
-  els.researchListBody.innerHTML = "";
-  for (const s of sessions) {
-    const item = document.createElement("div");
-    item.className = "rs-item";
-    const tok = s.usage?.total ? ` · ⛁ ${formatTokens(s.usage.total)} tok` : "";
+  for (const campaign of list) {
+    const item = document.createElement("button");
+    item.className = "campaign-list-item";
+    const checkpoint = campaign.latestCheckpointAt || campaign.lastCheckpointAt;
     item.innerHTML =
-      `<div class="rs-dot ${s.status}"></div>` +
-      `<div class="rs-item-main">` +
-      `<div class="rs-item-obj">${escapeHtml(s.objective)}</div>` +
-      `<div class="rs-item-meta">${s.status}${tok} · ${relativeTime(s.startedAt)}</div>` +
-      `</div>`;
-    if (s.status === "running") {
-      const abortBtn = document.createElement("button");
-      abortBtn.className = "rs-abort";
-      abortBtn.textContent = "■ abort";
-      abortBtn.title = "Abort this research run";
-      abortBtn.onclick = (e) => { e.stopPropagation(); abortResearchSession(s.id); };
-      item.appendChild(abortBtn);
-    }
-    const delBtn = document.createElement("button");
-    delBtn.className = "rs-delete";
-    delBtn.textContent = "✕";
-    delBtn.title = "Delete this research session";
-    delBtn.onclick = (e) => { e.stopPropagation(); deleteResearchSession(s.id); };
-    item.appendChild(delBtn);
-    item.onclick = () => {
-      openResearchSession(s.id);
-      showPanel("research");
-    };
-    els.researchListBody.appendChild(item);
+      `<span class="campaign-state-dot ${campaignStatusClass(campaign.status)}"></span>` +
+      `<span class="campaign-list-main">` +
+      `<span class="campaign-list-objective">${escapeHtml(campaign.objective || "(untitled campaign)")}</span>` +
+      `<span class="campaign-list-meta"><b>${escapeHtml(campaign.status || "unknown")}</b> · ${escapeHtml(formatCampaignCounts(campaign))}${checkpoint ? ` · checkpoint ${escapeHtml(relativeTime(checkpoint))}` : ""}</span>` +
+      `</span><span class="campaign-list-chevron">›</span>`;
+    item.onclick = () => openCampaign(campaign.id);
+    els.campaignListBody.appendChild(item);
   }
 }
 
-// Abort a running session from the list (it may not be the one on screen).
-// The run keeps going server-side until this fires, since closing the window
-// no longer stops it.
-async function abortResearchSession(id) {
-  const session = researchSessions.get(id);
-  setStatus("aborting…");
+async function openCampaign(id) {
+  viewingCampaignId = id;
+  if (campaignStreamAbort) campaignStreamAbort.abort();
+  campaignStreamAbort = null;
+  showPanel("campaign");
+  els.campaignBody.innerHTML = '<div class="campaign-loading">loading campaign…</div>';
   try {
-    await fetch("/buddy/api/research/stop", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${ctx.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: id, instanceId }),
-    });
-    if (session && !session.streaming) session.status = "stopped";
-  } catch { /* best-effort; the stream/list will reflect the final state */ }
-  setStatus("research aborted");
-  await loadResearchList();
-  renderResearchList();
+    const campaign = await loadCampaign(id);
+    renderCampaign(campaign);
+    subscribeCampaign(id);
+  } catch (error) {
+    els.campaignBody.innerHTML = `<div class="campaign-error">⚠ ${escapeHtml(error.message)}</div>`;
+  }
 }
 
-// Delete a research session entirely (record + persisted file). The server
-// aborts the run first if it's still live, so this also works on a running
-// session. Removes it from the local map and re-renders the list.
-async function deleteResearchSession(id) {
-  const session = researchSessions.get(id);
-  if (session?.status === "running" &&
-      !confirm("This research run is still in progress. Delete it anyway?")) {
-    return;
+function renderCampaign(campaign) {
+  if (!campaign || campaign.id !== viewingCampaignId) return;
+  const short = campaign.objective?.length > 32 ? campaign.objective.slice(0, 32) + "…" : campaign.objective;
+  els.campaignTitle.textContent = short || "campaign";
+  els.campaignBody.replaceChildren();
+
+  const overview = document.createElement("section");
+  overview.className = "campaign-overview";
+  const counts = campaign.counts || campaignCounts(campaign);
+  overview.innerHTML =
+    `<div class="campaign-overview-head"><span class="campaign-badge ${campaignStatusClass(campaign.status)}">${escapeHtml(campaign.status || "unknown")}</span><span class="campaign-revision">rev ${Number(campaign.revision || 0)}</span></div>` +
+    `<div class="campaign-objective">${escapeHtml(campaign.objective || "")}</div>` +
+    `<div class="campaign-counts">` +
+    `<span><b>${counts.ready || 0}</b> ready</span><span><b>${counts.running || 0}</b> running</span>` +
+    `<span><b>${counts.blocked || 0}</b> blocked</span><span><b>${counts.succeeded || 0}</b> done</span>` +
+    `</div><div class="campaign-actions"></div>`;
+  els.campaignBody.appendChild(overview);
+  renderCampaignActions(campaign, overview.querySelector(".campaign-actions"));
+
+  const errors = campaign.validationErrors || campaign.validation?.errors || [];
+  if (errors.length || campaign.planningError || campaign.error) {
+    const validation = document.createElement("section");
+    validation.className = "campaign-validation";
+    const messages = [campaign.planningError, campaign.error, ...errors.map((e) => typeof e === "string" ? e : e.message)].filter(Boolean);
+    validation.innerHTML = `<strong>graph needs attention</strong>${messages.map((e) => `<div>⚠ ${escapeHtml(e)}</div>`).join("")}`;
+    els.campaignBody.appendChild(validation);
   }
-  // Flag it so any background stream loop stops touching a deleted session.
-  if (session) session.deleted = true;
-  try {
-    const res = await fetch(
-      `/buddy/api/research/${id}?instanceId=${encodeURIComponent(instanceId)}`,
-      { method: "DELETE", headers: { Authorization: `Bearer ${ctx.token}` } }
+
+  if (["running", "checkpointing"].includes(campaign.status)) renderSchedulerStrip(campaign);
+
+  const taskSection = document.createElement("section");
+  taskSection.className = "campaign-section";
+  taskSection.innerHTML = `<div class="campaign-section-head"><span>task graph</span><button class="task-add-btn ${REVIEW_STATUSES.has(campaign.status) ? "" : "hidden"}">+ task</button></div><div class="campaign-task-list"></div>`;
+  taskSection.querySelector(".task-add-btn").onclick = () => openTaskModal(campaign);
+  els.campaignBody.appendChild(taskSection);
+  renderTaskGraph(campaign, taskSection.querySelector(".campaign-task-list"));
+
+  renderCheckpointTimeline(campaign);
+
+  if (campaign.summary || campaign.keyFindings?.length) {
+    const summary = document.createElement("section");
+    summary.className = "campaign-summary";
+    summary.innerHTML = `<div class="campaign-section-head">campaign summary</div><div class="campaign-summary-body">${renderMarkdown(campaign.summary || "")}${(campaign.keyFindings || []).map((f) => `<div class="campaign-finding">• ${escapeHtml(f)}</div>`).join("")}</div>`;
+    els.campaignBody.appendChild(summary);
+  }
+}
+
+function actionButton(label, className, handler, title = "") {
+  const button = document.createElement("button");
+  button.textContent = label;
+  button.className = className;
+  button.title = title;
+  button.onclick = handler;
+  return button;
+}
+
+function renderCampaignActions(campaign, container) {
+  if (REVIEW_STATUSES.has(campaign.status)) {
+    container.append(
+      actionButton("edit objective", "campaign-action secondary", () => editCampaignObjective(campaign)),
+      actionButton("approve graph", "campaign-action primary", () => campaignTransition(campaign, "approve"), "Release all valid tasks to the scheduler"),
+      actionButton("reject", "campaign-action danger", () => campaignTransition(campaign, "reject"))
     );
-    if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
-  } catch (e) {
-    if (session) session.deleted = false;
-    setStatus(`delete failed: ${e.message}`);
-    return;
   }
-  researchSessions.delete(id);
-  // If the deleted session was the one on screen, drop the view back to the list.
-  if (viewingSessionId === id) {
-    viewingSessionId = null;
-    els.researchBody.replaceChildren();
-  }
-  setStatus("research deleted");
-  renderResearchList();
-}
-
-function openResearchModal() {
-  els.researchModal.classList.remove("hidden");
-  setTimeout(() => els.researchInput.focus(), 50);
-}
-
-function closeResearchModal() {
-  els.researchModal.classList.add("hidden");
-}
-
-function getOrCreateOrchestratorCard(container) {
-  let card = container.querySelector(".rc-orchestrator");
-  if (!card) {
-    card = document.createElement("div");
-    card.className = "rc-orchestrator";
-    card.innerHTML =
-      `<div class="rc-head"><em class="rc-chevron">▾</em> ⊚ orchestrator</div>` +
-      `<div class="rc-body"></div>`;
-    card.querySelector(".rc-head").addEventListener("click", () => toggleCard(card));
-    container.prepend(card);
-  }
-  return card.querySelector(".rc-body");
-}
-
-// The shared session ledger: durable facts the orchestrator records via
-// record_findings. Rendered as a persistent card just under the orchestrator so
-// the user can watch session knowledge accumulate (and see what every sub-agent
-// is being handed). Facts only ever append.
-function getOrCreateLedgerCard(container) {
-  let card = container.querySelector(".rc-ledger");
-  if (!card) {
-    card = document.createElement("div");
-    card.className = "rc-ledger";
-    card.innerHTML =
-      `<div class="rc-head"><em class="rc-chevron">▾</em> ⊟ session ledger <span class="rc-ledger-count"></span></div>` +
-      `<div class="rc-body"><ul class="rc-ledger-list"></ul></div>`;
-    card.querySelector(".rc-head").addEventListener("click", () => toggleCard(card));
-    // Place right after the orchestrator card if present, else at the top.
-    const orch = container.querySelector(".rc-orchestrator");
-    if (orch && orch.nextSibling) container.insertBefore(card, orch.nextSibling);
-    else if (orch) container.appendChild(card);
-    else container.prepend(card);
-  }
-  return card;
-}
-
-function addLedgerFindings(container, findings, total) {
-  if (!Array.isArray(findings) || !findings.length) return;
-  const card = getOrCreateLedgerCard(container);
-  const list = card.querySelector(".rc-ledger-list");
-  for (const f of findings) {
-    const li = document.createElement("li");
-    li.textContent = f;
-    list.appendChild(li);
-  }
-  const count = card.querySelector(".rc-ledger-count");
-  if (count) count.textContent = `(${total ?? list.children.length})`;
-}
-
-function toggleCard(card) {
-  const collapsed = card.classList.toggle("rc-collapsed");
-  const chevron = card.querySelector(".rc-chevron");
-  if (chevron) chevron.textContent = collapsed ? "▸" : "▾";
-}
-
-function getOrCreateAgentCard(container, agentId, task, exclusivity) {
-  let card = container.querySelector(`[data-agent="${CSS.escape(agentId)}"]`);
-  if (!card) {
-    card = document.createElement("div");
-    card.className = "rc-agent running";
-    card.dataset.agent = agentId;
-    const shortTask = task.length > 80 ? task.slice(0, 80) + "…" : task;
-    // Tag how this agent uses the device: 🔒 = sole control (runs one-at-a-time),
-    // ∥ = shared read-only (runs in parallel). Omitted if unknown (older replays).
-    const exTag =
-      exclusivity === "exclusive"
-        ? `<span class="rc-ex-tag" title="exclusive device control — runs one at a time">🔒</span>`
-        : exclusivity === "shared"
-        ? `<span class="rc-ex-tag" title="shared read-only — runs in parallel">∥</span>`
-        : "";
-    card.innerHTML =
-      `<div class="rc-head">` +
-      `<em class="rc-chevron">▾</em>` +
-      `<span class="rc-agent-id">${escapeHtml(agentId)}</span>` +
-      exTag +
-      `<span class="rc-agent-task" title="${escapeHtml(task)}">${escapeHtml(shortTask)}</span>` +
-      `<span class="rc-badge running">running</span>` +
-      `</div>` +
-      `<div class="rc-body"></div>`;
-    card.querySelector(".rc-head").addEventListener("click", () => toggleCard(card));
-    container.appendChild(card);
-  }
-  return card;
-}
-
-function appendToOrchestratorCard(container, text) {
-  const body = getOrCreateOrchestratorCard(container);
-  body.innerHTML = renderMarkdown((body.textContent || "") + text);
-}
-
-function appendToAgentCard(container, agentId, text) {
-  const card = container.querySelector(`[data-agent="${CSS.escape(agentId)}"]`);
-  if (!card) return;
-  const body = card.querySelector(".rc-body");
-  body.textContent = (body.textContent || "") + text;
-}
-
-function markAgentStatus(container, agentId, status) {
-  const card = container.querySelector(`[data-agent="${CSS.escape(agentId)}"]`);
-  if (!card) return;
-  card.className = `rc-agent ${status}`;
-  const badge = card.querySelector(".rc-badge");
-  // Friendlier badge text for the device-lease wait state.
-  const LABELS = { waiting: "⏳ device", running: "running", complete: "complete", error: "error" };
-  if (badge) { badge.className = `rc-badge ${status}`; badge.textContent = LABELS[status] || status; }
-  // Auto-collapse completed agents to keep the panel tidy; leave errors open.
-  if (status === "complete" && !card.classList.contains("rc-collapsed")) {
-    toggleCard(card);
+  if (![...TERMINAL_CAMPAIGN_STATUSES, "planning"].includes(campaign.status)) {
+    container.append(actionButton("cancel campaign", "campaign-action danger", () => campaignTransition(campaign, "cancel")));
+  } else if (campaign.status === "planning") {
+    container.append(actionButton("cancel planning", "campaign-action danger", () => campaignTransition(campaign, "cancel")));
   }
 }
 
-function addAgentToolLine(container, agentId, toolName) {
-  const card = container.querySelector(`[data-agent="${CSS.escape(agentId)}"]`);
-  if (!card) return;
-  const body = card.querySelector(".rc-body");
-  const line = document.createElement("div");
-  line.className = "rc-tool";
-  line.textContent = `🔧 ${toolName}`;
-  body.appendChild(line);
+async function campaignTransition(campaign, action) {
+  const hasWork = campaignTasks(campaign).some((t) => t.attemptCount || TASK_TERMINAL.has(t.status));
+  const promptText = action === "approve"
+    ? "Approve this graph and release all tasks to the scheduler?"
+    : `${action === "reject" ? "Reject" : "Cancel"} this campaign${hasWork ? "? Existing results will be retained." : "?"}`;
+  if (!confirm(promptText)) return;
+  try {
+    const updated = await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}/${action}`, {
+      method: "POST",
+      body: JSON.stringify({ instanceId, revision: campaign.revision }),
+    });
+    campaigns.set(campaign.id, updated.campaign || updated);
+    await refreshViewedCampaign();
+  } catch (error) {
+    setStatus(`${action} failed: ${error.message}`);
+    if (error.status === 409) await refreshViewedCampaign();
+  }
 }
 
-function showResearchSummary(session, summary, keyFindings, reason) {
-  const container = session.container;
-  // Replays re-send research_complete; don't stack duplicate summary cards.
-  if (container.querySelector(".rc-summary")) return;
-  const card = document.createElement("div");
-  card.className = "rc-summary";
-  const label = reason === "limit_reached" ? "partial summary" : "research complete";
-  let findingsHtml = "";
-  if (keyFindings && keyFindings.length) {
-    const items = keyFindings.map((f) => `<li>${escapeHtml(f)}</li>`).join("");
-    findingsHtml = `<ul>${items}</ul>`;
+async function editCampaignObjective(campaign) {
+  const objective = prompt("Campaign objective", campaign.objective || "");
+  if (objective == null || !objective.trim() || objective.trim() === campaign.objective) return;
+  if (!confirm("Changing the objective will re-plan the draft graph. Continue?")) return;
+  try {
+    await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ instanceId, revision: campaign.revision, objective: objective.trim() }),
+    });
+    await refreshViewedCampaign();
+  } catch (error) {
+    setStatus(`objective update failed: ${error.message}`);
+    if (error.status === 409) await refreshViewedCampaign();
   }
-  card.innerHTML =
-    `<div class="rc-head">` +
-    `<span>⊡ ${escapeHtml(label)}</span>` +
-    `<button class="rc-save-btn" title="Save as artifact">save artifact</button>` +
-    `</div>` +
-    `<div class="rc-body">${renderMarkdown(summary || "")}${findingsHtml}</div>`;
-  card.querySelector(".rc-save-btn").onclick = () =>
-    saveResearchArtifact(summary, keyFindings);
-  container.appendChild(card);
+}
 
-  // Build the prior context string passed to a follow-up session.
-  const priorContext = [
-    `## Prior research findings\n${summary || ""}`,
-    keyFindings && keyFindings.length
-      ? `\n### Key findings\n${keyFindings.map((f) => `- ${f}`).join("\n")}`
-      : "",
-  ].join("");
+function renderSchedulerStrip(campaign) {
+  const strip = document.createElement("section");
+  strip.className = "scheduler-strip";
+  const tasks = campaignTasks(campaign);
+  const ready = tasks.filter((t) => t.status === "ready" || (t.status === "pending" && !t.blockedReason));
+  const running = tasks.filter((t) => t.status === "running");
+  const blocked = tasks.filter((t) => t.blockedReason);
+  const leases = campaign.resourceLeases || campaign.leases || running.flatMap((t) =>
+    taskResources(t).map((r) => ({ ...r, taskKey: t.key || t.taskKey })));
+  strip.innerHTML =
+    `<div class="scheduler-label">scheduler</div>` +
+    `<div class="scheduler-line"><span>queue</span><b>${ready.length}</b>${ready.length ? ` · ${escapeHtml(ready.map((t) => t.key || t.taskKey).join(", "))}` : ""}</div>` +
+    `<div class="scheduler-line"><span>active</span><b>${running.length}</b>${running.length ? ` · ${escapeHtml(running.map((t) => t.key || t.taskKey).join(", "))}` : ""}</div>` +
+    `<div class="scheduler-leases">${leases.length ? leases.map((r) => `<span title="${escapeHtml(r.taskKey || "")}">${r.mode === "exclusive" ? "🔒" : "∥"} ${escapeHtml(r.key || r.resourceKey || "resource")}</span>`).join("") : "<span>no active leases</span>"}</div>` +
+    `${blocked.length ? `<div class="scheduler-blocked">${blocked.map((t) => `${escapeHtml(t.key || t.taskKey)}: ${escapeHtml(t.blockedReason)}`).join(" · ")}</div>` : ""}` +
+    `${campaign.status === "checkpointing" ? '<div class="scheduler-checkpoint">⊚ orchestrator checkpoint in progress</div>' : ""}`;
+  els.campaignBody.appendChild(strip);
+}
 
-  // Follow-up input — lets the user continue research with context from this session.
-  const followUp = document.createElement("div");
-  followUp.className = "rc-followup";
-  followUp.innerHTML =
-    `<input class="rc-followup-input" type="text" placeholder="follow-up objective…" />` +
-    `<button class="rc-followup-btn">go</button>`;
-  const input = followUp.querySelector(".rc-followup-input");
-  const btn = followUp.querySelector(".rc-followup-btn");
-  const submit = () => {
-    const text = input.value.trim();
-    if (!text) return;
-    followUp.remove();
-    startResearch(text, priorContext);
+function topologicalTasks(tasks) {
+  const byKey = new Map(tasks.map((t) => [t.key || t.taskKey || t.id, t]));
+  const depth = new Map();
+  const visit = (task, trail = new Set()) => {
+    const key = task.key || task.taskKey || task.id;
+    if (depth.has(key)) return depth.get(key);
+    if (trail.has(key)) return 0;
+    trail.add(key);
+    const value = taskDependencies(task).reduce((max, dep) =>
+      Math.max(max, byKey.has(dep) ? visit(byKey.get(dep), trail) + 1 : 0), 0);
+    trail.delete(key);
+    depth.set(key, value);
+    return value;
   };
-  btn.onclick = submit;
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); submit(); }
-  });
-  container.appendChild(followUp);
-  scrollResearchIfViewing(session);
-  if (session.id === viewingSessionId) setTimeout(() => input.focus(), 50);
+  tasks.forEach((t) => visit(t));
+  return [...tasks].sort((a, b) =>
+    (depth.get(a.key || a.taskKey || a.id) - depth.get(b.key || b.taskKey || b.id)) ||
+    ((b.priority || 0) - (a.priority || 0)));
 }
 
-async function saveResearchArtifact(summary, keyFindings) {
-  if (!ctx.token || !instanceId) return;
-  const content = [
-    summary,
-    keyFindings && keyFindings.length
-      ? "\n\n## Key Findings\n" + keyFindings.map((f) => `- ${f}`).join("\n")
-      : "",
-  ].join("");
-  try {
-    const r = await fetch("/buddy/api/artifacts", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${ctx.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ instanceId, name: "research-report.md", type: "report", content }),
-    });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || "failed");
-    setStatus("artifact saved ✓");
-  } catch (e) {
-    setStatus(`artifact error: ${e.message}`);
+function renderTaskGraph(campaign, container) {
+  const tasks = topologicalTasks(campaignTasks(campaign));
+  if (!tasks.length) {
+    container.innerHTML = '<div class="campaign-empty">planning has not produced tasks yet</div>';
+    return;
+  }
+  let lastDepth = null;
+  const depthFor = new Map();
+  const taskMap = new Map(tasks.map((t) => [t.key || t.taskKey || t.id, t]));
+  const getDepth = (task, trail = new Set()) => {
+    const key = task.key || task.taskKey || task.id;
+    if (depthFor.has(key)) return depthFor.get(key);
+    if (trail.has(key)) return 0;
+    trail.add(key);
+    const d = taskDependencies(task).reduce((m, k) => Math.max(m, taskMap.has(k) ? getDepth(taskMap.get(k), trail) + 1 : 0), 0);
+    trail.delete(key); depthFor.set(key, d); return d;
+  };
+  tasks.forEach((t) => getDepth(t));
+  for (const task of tasks) {
+    const depth = depthFor.get(task.key || task.taskKey || task.id);
+    if (depth !== lastDepth) {
+      const lane = document.createElement("div");
+      lane.className = "task-stage-label";
+      lane.textContent = `stage ${depth + 1}`;
+      container.appendChild(lane);
+      lastDepth = depth;
+    }
+    container.appendChild(renderTaskCard(campaign, task));
   }
 }
 
-// Apply one streamed event to its session. Container-scoped so background
-// sessions update correctly; status-line/mascot updates only fire for the
-// session currently on screen.
-function handleResearchEvent(ev, session) {
-  const container = session.container;
-  const viewing = session.id === viewingSessionId;
-  if (ev.type === "research_start") {
-    if (!container.querySelector(".rc-objline")) {
-      const obj = document.createElement("div");
-      obj.className = "rc-objline";
-      obj.style.cssText = "font-size:10px;color:var(--muted);padding:6px 10px 2px;";
-      obj.textContent = `objective: ${ev.objective || ""}`;
-      container.appendChild(obj);
-    }
-  } else if (ev.type === "methodology_selected") {
-    if (!container.querySelector(".rc-methline")) {
-      const tag = document.createElement("div");
-      tag.className = "rc-methline";
-      tag.style.cssText = "font-size:10px;color:var(--muted);padding:2px 10px 4px;";
-      tag.textContent = `methodology: ${ev.name}`;
-      container.appendChild(tag);
-    }
-  } else if (ev.type === "orchestrator_text") {
-    appendToOrchestratorCard(container, ev.text || "");
-  } else if (ev.type === "orchestrator_tool") {
-    // Orchestrator calling spawn_subagent — preview in orchestrator card.
-    const body = getOrCreateOrchestratorCard(container);
-    // record_findings has no sub-agent of its own — note it inline; the facts
-    // land in the ledger card via the findings_recorded event below.
-    const note = ev.name === "record_findings"
-      ? `\n[recording ${ev.input?.findings?.length || 0} finding(s)…]`
-      : `\n[spawning ${ev.input?.agent_id || ev.name}…]`;
-    body.textContent = (body.textContent || "").trimEnd() + note;
-  } else if (ev.type === "findings_recorded") {
-    addLedgerFindings(container, ev.findings, ev.total);
-  } else if (ev.type === "subagent_start") {
-    getOrCreateAgentCard(container, ev.agentId, ev.task || "", ev.exclusivity);
-    if (viewing) { setStatus(`⊚ ${ev.agentId}…`); setMode("work"); }
-  } else if (ev.type === "subagent_status") {
-    // Device-lease transitions: waiting_for_device ⇒ queued behind another
-    // agent that holds the foreground; running ⇒ now has the device.
-    if (ev.status === "waiting_for_device") markAgentStatus(container, ev.agentId, "waiting");
-    else if (ev.status === "running") markAgentStatus(container, ev.agentId, "running");
-  } else if (ev.type === "subagent_text") {
-    appendToAgentCard(container, ev.agentId, ev.text || "");
-  } else if (ev.type === "subagent_tool") {
-    addAgentToolLine(container, ev.agentId, ev.name || "");
-  } else if (ev.type === "usage") {
-    session.usage = ev.usage;
-    updateResearchTokensHeader(session);
-    return; // no scroll/DOM change
-  } else if (ev.type === "subagent_complete") {
-    markAgentStatus(container, ev.agentId, "complete");
-  } else if (ev.type === "subagent_error") {
-    markAgentStatus(container, ev.agentId, "error");
-  } else if (ev.type === "research_complete") {
-    session.status = ev.reason === "limit_reached" ? "partial" : "complete";
-    session.summary = ev.summary;
-    session.keyFindings = ev.keyFindings || [];
-    showResearchSummary(session, ev.summary, ev.keyFindings, ev.reason);
-    if (viewing) {
-      els.researchStopBtn.classList.add("hidden");
-      setStatus("research complete");
-      setMode("happy");
-      setTimeout(() => mode === "happy" && setMode("idle"), 1500);
-    }
-  } else if (ev.type === "error") {
-    session.status = "error";
-    const errLine = document.createElement("div");
-    errLine.className = "rc-error";
-    errLine.textContent = `⚠ ${ev.message}`;
-    container.appendChild(errLine);
-    if (viewing) { els.researchStopBtn.classList.add("hidden"); setStatus("research error"); setMode("idle"); }
-  } else if (ev.type === "done") {
-    if (session.status === "running") session.status = "complete";
-    if (viewing) els.researchStopBtn.classList.add("hidden");
-  }
-  scrollResearchIfViewing(session);
-}
-
-// Attach to a session's server-side event stream: replays everything that has
-// happened, then streams live updates. Safe to call again after a drop — the
-// container is rebuilt from the replay.
-async function subscribeResearch(session) {
-  if (session.streaming || !instanceId || !ctx.token) return;
-  session.streaming = true;
-  // Rebuild from scratch so a reconnect's replay doesn't stack onto stale cards.
-  session.container.replaceChildren();
-  if (session.id === viewingSessionId) {
-    els.researchStopBtn.classList.toggle("hidden", session.status !== "running");
-  }
-  try {
-    const res = await fetch(
-      `/buddy/api/research/${session.id}/stream?instanceId=${encodeURIComponent(instanceId)}`,
-      { headers: { Authorization: `Bearer ${ctx.token}` } }
+function renderTaskCard(campaign, task) {
+  const card = document.createElement("article");
+  card.className = `campaign-task ${campaignStatusClass(task.status)}`;
+  const key = task.key || task.taskKey || task.id;
+  const deps = taskDependencies(task);
+  const resources = taskResources(task);
+  const result = taskResult(task);
+  const findings = result?.findings || [];
+  const artifacts = result?.artifacts || result?.artifactRefs || [];
+  const attempts = task.attemptCount ?? task.attempts?.length ?? 0;
+  const maxAttempts = task.maxAttempts ?? task.max_attempts ?? 1;
+  card.innerHTML =
+    `<div class="task-card-head"><span class="task-key">${escapeHtml(key)}</span><span class="task-status ${campaignStatusClass(task.status)}">${escapeHtml(task.status || "draft")}</span></div>` +
+    `<div class="task-card-title">${escapeHtml(task.title || key)}</div>` +
+    `<div class="task-card-instructions">${escapeHtml(task.instructions || task.description || "")}</div>` +
+    `${deps.length ? `<div class="task-row"><span>after</span><div class="task-chips">${deps.map((d) => `<span>${escapeHtml(d)}</span>`).join("")}</div></div>` : ""}` +
+    `${(task.allowedTools || task.allowed_tools || []).length ? `<div class="task-row"><span>tools</span><div class="task-chips tools">${(task.allowedTools || task.allowed_tools).map((d) => `<span>${escapeHtml(d)}</span>`).join("")}</div></div>` : ""}` +
+    `${resources.length ? `<div class="task-row"><span>resources</span><div class="task-chips">${resources.map((r) => `<span>${r.mode === "exclusive" ? "🔒" : "∥"} ${escapeHtml(r.key || r.resourceKey || "")}</span>`).join("")}</div></div>` : ""}` +
+    `<div class="task-attempts">attempt ${attempts}/${maxAttempts}${task.error ? ` · <b>${escapeHtml(task.error)}</b>` : ""}${task.blockedReason ? ` · waiting: ${escapeHtml(task.blockedReason)}` : ""}</div>` +
+    `${result ? `<details class="task-result" open><summary>structured result</summary><div class="task-result-summary">${renderMarkdown(result.summary || "")}</div>${findings.map((f) => `<div class="campaign-finding">• ${escapeHtml(typeof f === "string" ? f : f.text || JSON.stringify(f))}</div>`).join("")}${artifacts.map((a) => `<div class="task-artifact">⊞ ${escapeHtml(typeof a === "string" ? a : a.name || a.id || "artifact")}</div>`).join("")}</details>` : ""}` +
+    `<div class="task-actions"></div>`;
+  const actions = card.querySelector(".task-actions");
+  if (REVIEW_STATUSES.has(campaign.status) && !["rejected", "cancelled"].includes(task.status)) {
+    actions.append(
+      actionButton("edit", "task-action", () => openTaskModal(campaign, task)),
+      actionButton("reject", "task-action danger", () => taskTransition(campaign, task, "reject"))
     );
-    if (!res.ok || !res.body) {
-      const j = await res.json().catch(() => ({}));
-      throw new Error(j.error || `HTTP ${res.status}`);
-    }
+  }
+  if (["pending", "ready", "running"].includes(task.status)) {
+    actions.append(actionButton("cancel", "task-action danger", () => taskTransition(campaign, task, "cancel")));
+  }
+  return card;
+}
+
+function renderCheckpointTimeline(campaign) {
+  const checkpoints = campaignCheckpoints(campaign);
+  if (!checkpoints.length && !["running", "checkpointing", "completed", "failed"].includes(campaign.status)) return;
+  const section = document.createElement("section");
+  section.className = "campaign-section checkpoint-section";
+  const progress = campaign.completionsSinceCheckpoint ?? campaign.checkpointProgress;
+  const threshold = campaign.checkpointThreshold;
+  section.innerHTML = `<div class="campaign-section-head"><span>checkpoints</span>${threshold ? `<small>${progress || 0}/${threshold} completions</small>` : ""}</div><div class="checkpoint-list"></div>`;
+  const list = section.querySelector(".checkpoint-list");
+  if (!checkpoints.length) list.innerHTML = '<div class="campaign-empty">no checkpoints yet</div>';
+  for (const checkpoint of [...checkpoints].sort((a, b) => (b.sequence || 0) - (a.sequence || 0))) {
+    const row = document.createElement("details");
+    row.className = `checkpoint ${campaignStatusClass(checkpoint.status)}`;
+    const stats = checkpoint.inputStats || checkpoint.bounds || {};
+    const mutations = checkpoint.mutations || checkpoint.output?.mutations || [];
+    row.innerHTML =
+      `<summary><b>#${checkpoint.sequence || "?"}</b> ${escapeHtml(checkpoint.reason || checkpoint.trigger || "checkpoint")} <span>${escapeHtml(checkpoint.status || "complete")}</span></summary>` +
+      `<div class="checkpoint-body">` +
+      `<div>revision ${checkpoint.graphRevision ?? checkpoint.revision ?? "?"} · ${stats.taskCount ?? "?"} tasks · ${stats.resultCount ?? "?"} results${stats.truncated ? " · bounded/truncated" : ""}</div>` +
+      `${checkpoint.summary ? `<p>${escapeHtml(checkpoint.summary)}</p>` : ""}` +
+      `${checkpoint.error ? `<p class="campaign-error">${escapeHtml(checkpoint.error)}</p>` : ""}` +
+      `${mutations.length ? `<div>${mutations.map((m) => `<span class="checkpoint-mutation">${escapeHtml(typeof m === "string" ? m : m.type || m.action || JSON.stringify(m))}</span>`).join("")}</div>` : ""}` +
+      `</div>`;
+    list.appendChild(row);
+  }
+  els.campaignBody.appendChild(section);
+}
+
+function openTaskModal(campaign, task = null) {
+  editingTaskId = task?.id || null;
+  els.taskModalTitle.textContent = task ? "edit campaign task" : "add campaign task";
+  els.taskKey.value = task?.key || task?.taskKey || "";
+  els.taskKey.disabled = !!task;
+  els.taskTitle.value = task?.title || "";
+  els.taskInstructions.value = task?.instructions || task?.description || "";
+  els.taskDependencies.value = task ? taskDependencies(task).join(", ") : "";
+  els.taskTools.value = (task?.allowedTools || task?.allowed_tools || []).join(", ");
+  els.taskResources.value = task ? taskResources(task).map((r) => `${r.key || r.resourceKey}:${r.mode || "shared"}`).join("\n") : `device:${instanceId}:shared`;
+  els.taskPriority.value = task?.priority ?? 0;
+  els.taskMaxAttempts.value = task?.maxAttempts ?? task?.max_attempts ?? 2;
+  els.taskModalNote.textContent = "";
+  els.taskModal.classList.remove("hidden");
+  setTimeout(() => (task ? els.taskTitle : els.taskKey).focus(), 50);
+}
+
+function parseCsv(value) {
+  return value.split(",").map((v) => v.trim()).filter(Boolean);
+}
+
+function parseResources(value) {
+  return value.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const match = line.match(/^(.*):(shared|exclusive)$/);
+    if (!match) throw new Error(`Resource must end in :shared or :exclusive: ${line}`);
+    return { key: match[1], mode: match[2] };
+  });
+}
+
+async function saveTask() {
+  const campaign = campaigns.get(viewingCampaignId);
+  if (!campaign) return;
+  let body;
+  try {
+    body = {
+      instanceId,
+      revision: campaign.revision,
+      key: els.taskKey.value.trim(),
+      title: els.taskTitle.value.trim(),
+      instructions: els.taskInstructions.value.trim(),
+      dependencies: parseCsv(els.taskDependencies.value),
+      allowedTools: parseCsv(els.taskTools.value),
+      resources: parseResources(els.taskResources.value),
+      priority: Number(els.taskPriority.value) || 0,
+      maxAttempts: Number(els.taskMaxAttempts.value) || 1,
+    };
+    if (!body.key || !body.title || !body.instructions) throw new Error("Key, title, and instructions are required");
+  } catch (error) {
+    els.taskModalNote.textContent = `error: ${error.message}`;
+    return;
+  }
+  els.taskModalNote.textContent = "saving…";
+  try {
+    const suffix = editingTaskId ? `/${encodeURIComponent(editingTaskId)}` : "";
+    await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}/tasks${suffix}`, {
+      method: editingTaskId ? "PATCH" : "POST",
+      body: JSON.stringify(body),
+    });
+    closeTaskModal();
+    await refreshViewedCampaign();
+  } catch (error) {
+    els.taskModalNote.textContent = `error: ${error.message}`;
+    if (error.status === 409) await refreshViewedCampaign();
+  }
+}
+
+function closeTaskModal() {
+  editingTaskId = null;
+  els.taskModal.classList.add("hidden");
+}
+
+async function taskTransition(campaign, task, action) {
+  const key = task.key || task.taskKey || task.id;
+  if (!confirm(`${action === "reject" ? "Reject" : "Cancel"} task ${key}? Dependent tasks may become invalid or blocked.`)) return;
+  try {
+    await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}/tasks/${encodeURIComponent(task.id)}/${action}`, {
+      method: "POST",
+      body: JSON.stringify({ instanceId, revision: campaign.revision }),
+    });
+    await refreshViewedCampaign();
+  } catch (error) {
+    setStatus(`task ${action} failed: ${error.message}`);
+    if (error.status === 409) await refreshViewedCampaign();
+  }
+}
+
+async function refreshViewedCampaign() {
+  const id = viewingCampaignId;
+  if (!id) return;
+  try {
+    const campaign = await loadCampaign(id);
+    renderCampaign(campaign);
+  } catch (error) {
+    if (id === viewingCampaignId) setStatus(`campaign refresh failed: ${error.message}`);
+  }
+}
+
+function scheduleCampaignRefresh() {
+  clearTimeout(campaignRefreshTimer);
+  campaignRefreshTimer = setTimeout(refreshViewedCampaign, 150);
+}
+
+async function subscribeCampaign(id) {
+  if (!ctx.token || id !== viewingCampaignId) return;
+  const controller = new AbortController();
+  campaignStreamAbort = controller;
+  let lastSequence = campaigns.get(id)?.lastEventSequence || 0;
+  try {
+    const res = await campaignRequest(`/campaigns/${encodeURIComponent(id)}/stream?instanceId=${encodeURIComponent(instanceId)}&after=${lastSequence}`, { signal: controller.signal });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
-    let buf = "";
-    for (;;) {
+    let buffer = "";
+    while (!controller.signal.aborted) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (session.deleted) { reader.cancel().catch(() => {}); break; }
-      buf += decoder.decode(value, { stream: true });
-      const chunks = buf.split("\n\n");
-      buf = chunks.pop();
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split("\n\n");
+      buffer = chunks.pop();
       for (const chunk of chunks) {
         const line = chunk.split("\n").find((l) => l.startsWith("data:"));
         if (!line) continue;
-        const payload = line.slice(5).trim();
-        if (!payload) continue;
-        let ev;
-        try { ev = JSON.parse(payload); } catch { continue; }
-        handleResearchEvent(ev, session);
+        try {
+          const event = JSON.parse(line.slice(5).trim());
+          lastSequence = Math.max(lastSequence, event.sequence || event.seq || 0);
+          scheduleCampaignRefresh();
+        } catch { /* heartbeat or malformed delta */ }
       }
     }
-    // Stream closed cleanly. If the run has reached a terminal state, mark the
-    // session loaded so we don't re-fetch on the next open.
-    if (session.status !== "running") session.loaded = true;
-  } catch (e) {
-    // Network/stream error. The run may still be alive server-side; leave the
-    // session un-loaded so opening it again retries.
-    if (session.id === viewingSessionId) setStatus(`stream error: ${e.message}`);
+  } catch (error) {
+    if (!controller.signal.aborted && id === viewingCampaignId) {
+      setStatus(`campaign stream interrupted: ${error.message}`);
+      setTimeout(() => id === viewingCampaignId && subscribeCampaign(id), 1800);
+    }
   } finally {
-    session.streaming = false;
+    if (campaignStreamAbort === controller) campaignStreamAbort = null;
   }
 }
 
-async function startResearch(objective, priorSummary) {
-  if (!instanceId) { addError("Open buddy from a device page."); return; }
-  closeResearchModal();
-  setMode("work");
-  setStatus("⊚ launching research…");
-
+async function openCampaignList() {
+  if (campaignStreamAbort) campaignStreamAbort.abort();
+  campaignStreamAbort = null;
+  viewingCampaignId = null;
   try {
-    const body = { instanceId, objective: objective.trim() };
-    if (priorSummary) body.priorSummary = priorSummary;
-    const res = await fetch("/buddy/api/research", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${ctx.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-
-    const id = data.sessionId;
-    const container = document.createElement("div");
-    container.className = "rc-session-root";
-    researchSessions.set(id, {
-      id,
-      objective: objective.trim(),
-      startedAt: Date.now(),
-      status: "running",
-      container,
-      summary: null,
-      keyFindings: [],
-      usage: null,
-      streaming: false,
-      loaded: false,
-    });
-    // openResearchSession subscribes (the session isn't loaded yet).
-    openResearchSession(id);
-    showPanel("research");
-  } catch (e) {
-    addError(`research error: ${e.message}`);
-    setStatus("research stopped");
-    setMode("idle");
+    await loadCampaigns();
+    renderCampaignList();
+    showPanel("campaign-list");
+  } catch (error) {
+    setStatus(`campaigns: ${error.message}`);
   }
 }
 
-async function stopResearch() {
-  const session = researchSessions.get(viewingSessionId);
-  if (!session) return;
-  els.researchStopBtn.classList.add("hidden");
-  setStatus("stopping…");
+async function openCampaignModal() {
+  els.campaignObjective.value = "";
+  els.campaignToken.value = "";
+  els.campaignModalNote.textContent = "";
+  els.campaignModal.classList.remove("hidden");
   try {
-    await fetch("/buddy/api/research/stop", {
+    const data = await campaignJson(`/automation-credential?instanceId=${encodeURIComponent(instanceId)}`);
+    els.campaignTokenState.textContent = data.isSet
+      ? "A dedicated token is saved. Leave blank to keep it."
+      : "Required after approval. Browser session tokens are never saved.";
+  } catch { /* campaign creation will surface relevant failures */ }
+  setTimeout(() => els.campaignObjective.focus(), 50);
+}
+
+async function createCampaign() {
+  const objective = els.campaignObjective.value.trim();
+  if (!objective) return;
+  els.campaignModalNote.textContent = "creating plan…";
+  els.campaignCreateBtn.disabled = true;
+  try {
+    const token = els.campaignToken.value.trim();
+    if (token) {
+      await campaignJson("/automation-credential", {
+        method: "POST",
+        body: JSON.stringify({ instanceId, token }),
+      });
+    }
+    const data = await campaignJson("/campaigns", {
       method: "POST",
-      headers: { Authorization: `Bearer ${ctx.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: session.id, instanceId }),
+      body: JSON.stringify({ instanceId, objective }),
     });
-  } catch { /* best-effort; the stream will reflect the final state */ }
-  setStatus("research stopped");
-  setMode("idle");
+    const campaign = data.campaign || data;
+    const id = campaign.id || data.campaignId;
+    if (!id) throw new Error("Campaign response did not include an id");
+    campaigns.set(id, { ...campaign, id, objective, status: campaign.status || "planning" });
+    els.campaignModal.classList.add("hidden");
+    await openCampaign(id);
+  } catch (error) {
+    els.campaignModalNote.textContent = `error: ${error.message}`;
+  } finally {
+    els.campaignCreateBtn.disabled = false;
+  }
 }
 
 // ---- Wire up ---------------------------------------------------------------
 els.settingsBtn.onclick = () => els.settings.classList.toggle("hidden");
-els.researchBtn.onclick = async () => {
-  await loadResearchList(); // pick up sessions started elsewhere / before reload
-  if (researchSessions.size > 0) {
-    renderResearchList();
-    showPanel("research-list");
-  } else {
-    openResearchModal();
-  }
-};
-els.researchNewBtn.onclick = openResearchModal;
-els.researchCancelBtn.onclick = closeResearchModal;
-els.researchStartBtn.onclick = () => {
-  const obj = els.researchInput.value.trim();
-  if (obj) startResearch(obj);
-};
-els.researchInput.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-    e.preventDefault();
-    const obj = els.researchInput.value.trim();
-    if (obj) startResearch(obj);
+els.campaignsBtn.onclick = openCampaignList;
+els.campaignNewBtn.onclick = openCampaignModal;
+els.campaignBackBtn.onclick = openCampaignList;
+els.campaignModalCancelBtn.onclick = () => els.campaignModal.classList.add("hidden");
+els.campaignCreateBtn.onclick = createCampaign;
+els.campaignObjective.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    createCampaign();
   }
 });
-els.researchStopBtn.onclick = stopResearch;
-els.researchBackBtn.onclick = () => {
-  renderResearchList();
-  showPanel("research-list");
-};
+els.taskModalCancelBtn.onclick = closeTaskModal;
+els.taskSaveBtn.onclick = saveTask;
 els.logBtn.onclick = () => {
   const open = !els.log.classList.contains("hidden");
   showPanel(open ? null : "log");
@@ -1481,9 +1474,8 @@ entrance();
 fetchPet();
 setInterval(fetchPet, 20000); // refresh XP (console heartbeat may have bumped it)
 loadKeyState().finally(autoFocus);
-// Pick up research sessions started before this load or on another device so
-// the research button reflects them (and running ones can be reattached).
-loadResearchList();
+// Warm the campaign list so the campaign panel opens immediately.
+loadCampaigns().catch(() => {});
 // Offer a contextual hint for the tab you're already on (after the entrance).
 setTimeout(() => onContext(readParentTab()), 1900);
 // Initial focus + refocus whenever the panel/iframe regains focus.

@@ -14,7 +14,7 @@
         <span class="spacer"></span>
         <button id="hint-btn" title="Proactive hints: on">?</button>
         <button id="hud-btn" title="Toggle XP">△</button>
-        <button id="research-btn" title="Launch autonomous research">⊚</button>
+        <button id="campaigns-btn" title="Campaigns">⊚</button>
         <button id="artifacts-btn" title="Artifacts">⊞</button>
         <button id="history-btn" title="Chat history">↩</button>
         <button id="log-btn" title="Conversation log">▤</button>
@@ -59,17 +59,15 @@
         </div>
       </section>
 
-      <!-- Research dashboard: autonomous agent orchestration -->
-      <section id="research" class="hidden">
-        <div id="research-header">
-          <span id="research-title">research</span>
-          <div class="research-header-actions">
-            <span id="research-tokens" class="hidden" title="Anthropic tokens used by this session"></span>
-            <button id="research-stop-btn" class="hidden">■ stop</button>
-            <button id="research-back-btn">← chat</button>
+      <!-- Campaign detail: reviewable task graph and durable execution state -->
+      <section id="campaign" class="hidden">
+        <div id="campaign-header">
+          <span id="campaign-title">campaign</span>
+          <div class="campaign-header-actions">
+            <button id="campaign-back-btn">← campaigns</button>
           </div>
         </div>
-        <div id="research-body"></div>
+        <div id="campaign-body"></div>
       </section>
 
       <!-- History: past conversations for this device -->
@@ -81,25 +79,61 @@
         <div id="history-list"></div>
       </section>
 
-      <!-- Research sessions list -->
-      <section id="research-list" class="hidden">
-        <div id="research-list-header">
-          <span>research sessions</span>
-          <button id="research-new-btn">+ new</button>
+      <section id="campaign-list" class="hidden">
+        <div id="campaign-list-header">
+          <span>campaigns</span>
+          <button id="campaign-new-btn">+ new</button>
         </div>
-        <div id="research-list-body"></div>
+        <div id="campaign-list-body"></div>
       </section>
 
-      <!-- Research launch modal -->
-      <section id="research-modal" class="overlay hidden">
-        <div class="card">
-          <h2>launch research</h2>
-          <label>Objective
-            <textarea id="research-input" rows="4" placeholder="Describe what to investigate — e.g. 'Identify all running processes, check for suspicious network listeners, and review recent crash logs.'"></textarea>
+      <section id="campaign-modal" class="overlay hidden">
+        <div class="card campaign-modal-card">
+          <h2>create campaign plan</h2>
+          <label>Campaign objective
+            <textarea id="campaign-objective" rows="4" placeholder="Describe the outcome Buddy should achieve. The orchestrator will create a reviewable task graph without executing it."></textarea>
           </label>
+          <label>Dedicated Corellium API token <span class="opt">used only after approval</span>
+            <input id="campaign-token" type="password" placeholder="long-lived API token" autocomplete="off" />
+          </label>
+          <p id="campaign-token-state" class="hint">Required for detached campaign execution. Browser session tokens are never saved.</p>
           <div class="row">
-            <button id="research-start">Launch ⊚</button>
-            <button id="research-cancel" class="btn-secondary">Cancel</button>
+            <button id="campaign-create">Create plan</button>
+            <button id="campaign-modal-cancel" class="btn-secondary">Cancel</button>
+            <span id="campaign-modal-note"></span>
+          </div>
+        </div>
+      </section>
+
+      <section id="task-modal" class="overlay hidden">
+        <div class="card task-modal-card">
+          <h2 id="task-modal-title">edit task</h2>
+          <label>Task key
+            <input id="task-key" type="text" placeholder="process-scan" autocomplete="off" />
+          </label>
+          <label>Title
+            <input id="task-title" type="text" placeholder="Inspect running processes" autocomplete="off" />
+          </label>
+          <label>Instructions
+            <textarea id="task-instructions" rows="5" placeholder="Give the sub-agent precise scope and expected output."></textarea>
+          </label>
+          <label>Dependencies <span class="opt">comma-separated task keys</span>
+            <input id="task-dependencies" type="text" placeholder="baseline, app-inventory" autocomplete="off" />
+          </label>
+          <label>Allowed tools <span class="opt">comma-separated names</span>
+            <input id="task-tools" type="text" placeholder="list_apps, get_console_log" autocomplete="off" />
+          </label>
+          <label>Resources <span class="opt">one key:mode per line</span>
+            <textarea id="task-resources" rows="3" placeholder="device:instance-id:exclusive"></textarea>
+          </label>
+          <div class="task-fields-row">
+            <label>Priority<input id="task-priority" type="number" value="0" /></label>
+            <label>Max attempts<input id="task-max-attempts" type="number" min="1" max="10" value="2" /></label>
+          </div>
+          <div class="row">
+            <button id="task-save">Save task</button>
+            <button id="task-modal-cancel" class="btn-secondary">Cancel</button>
+            <span id="task-modal-note"></span>
           </div>
         </div>
       </section>
