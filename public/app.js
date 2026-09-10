@@ -1044,6 +1044,7 @@ function actionButton(label, className, handler, title = "") {
 }
 
 function renderCampaignActions(campaign, container) {
+  container.append(actionButton("export JSON", "campaign-action secondary", (event) => exportCampaign(campaign, event.currentTarget), "Download a credential-free campaign review file"));
   if (REVIEW_STATUSES.has(campaign.status)) {
     container.append(
       actionButton("edit objective", "campaign-action secondary", () => editCampaignObjective(campaign)),
@@ -1055,6 +1056,36 @@ function renderCampaignActions(campaign, container) {
     container.append(actionButton("cancel campaign", "campaign-action danger", () => campaignTransition(campaign, "cancel")));
   } else if (campaign.status === "planning") {
     container.append(actionButton("cancel planning", "campaign-action danger", () => campaignTransition(campaign, "cancel")));
+  }
+}
+
+async function exportCampaign(campaign, button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "exporting…";
+  try {
+    const res = await campaignRequest(`/campaigns/${encodeURIComponent(campaign.id)}/export?instanceId=${encodeURIComponent(instanceId)}`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get("Content-Disposition") || "";
+    const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || `buddy-campaign-${campaign.id}.json`;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setStatus("campaign exported — attach the JSON file for review");
+  } catch (error) {
+    setStatus(`export failed: ${error.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
   }
 }
 

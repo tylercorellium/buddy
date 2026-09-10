@@ -41,6 +41,7 @@ import { CampaignManager } from "./lib/campaignManager.mjs";
 import { CampaignOrchestrator } from "./lib/campaignOrchestrator.mjs";
 import { Scheduler } from "./lib/scheduler.mjs";
 import { TaskRunner } from "./lib/taskRunner.mjs";
+import { serializeCampaignExport } from "./lib/campaignExport.mjs";
 
 // MCP host: connects to configured MCP servers and exposes their tools to
 // Claude alongside the built-in Corellium tools. Initialized in the background
@@ -583,6 +584,16 @@ async function handleCampaignGet(req, res, url, id) {
   sendJson(res, 200, owned.campaign);
 }
 
+async function handleCampaignExport(req, res, url, id) {
+  const owned = await ownedCampaign(req, res, url, id);
+  if (!owned) return;
+  const filename = `buddy-campaign-${id.replace(/[^a-z0-9-]/gi, "-")}.json`;
+  send(res, 200, serializeCampaignExport(owned.campaign), {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${filename}"`,
+  });
+}
+
 async function handleCampaignUpdate(req, res, url, id) {
   const payload = await parseJsonBody(req, res);
   if (!payload) return;
@@ -787,6 +798,8 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST") return handleAutomationCredentialPost(req, res);
       if (req.method === "DELETE") return handleAutomationCredentialDelete(req, res, url);
     }
+    const campaignExportMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/export$/);
+    if (campaignExportMatch && req.method === "GET") return handleCampaignExport(req, res, url, campaignExportMatch[1]);
     const campaignStreamMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/stream$/);
     if (campaignStreamMatch && req.method === "GET") return handleCampaignStream(req, res, url, campaignStreamMatch[1]);
     const campaignTaskTransitionMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/tasks\/([a-z0-9-]+)\/(reject|cancel)$/);

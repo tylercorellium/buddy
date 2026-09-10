@@ -65,6 +65,10 @@ database, and never returns it to the browser. The browser JWT is never persiste
 Tasks resolve the owner's current Anthropic key/model and current tool catalog at
 attempt time, so missing/revoked credentials or removed tools become visible failures.
 
+Use **export JSON** on any campaign to download its reviewable task graph, attempts,
+results, and checkpoints. Exports omit stored credentials, bearer tokens, owner
+identity, live resource leases, and raw event/tool-input history.
+
 ## Layout
 
 | Path | Purpose |

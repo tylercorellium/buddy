@@ -1,0 +1,1160 @@
+<title>Grounded Campaigns</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f7f9f9;
+    --surface: #ffffff;
+    --ink: #121719;
+    --muted: #58666b;
+    --line: #ced7da;
+    --line-strong: #92a2a8;
+    --signal: #006d7d;
+    --signal-soft: #d9f0f2;
+    --amber: #a94f00;
+    --amber-soft: #fff0df;
+    --critical: #b52632;
+    --critical-soft: #fde9eb;
+    --good: #2b7151;
+    --good-soft: #e4f3eb;
+    --code: #edf1f2;
+    --shadow: 0 10px 32px rgba(18, 23, 25, .07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #101416;
+      --surface: #171d20;
+      --ink: #edf3f4;
+      --muted: #a5b2b7;
+      --line: #344147;
+      --line-strong: #617278;
+      --signal: #64c4d0;
+      --signal-soft: #17373d;
+      --amber: #f0a157;
+      --amber-soft: #3a2718;
+      --critical: #fa8790;
+      --critical-soft: #402126;
+      --good: #75c59b;
+      --good-soft: #193629;
+      --code: #20282b;
+      --shadow: 0 12px 40px rgba(0, 0, 0, .26);
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #101416;
+    --surface: #171d20;
+    --ink: #edf3f4;
+    --muted: #a5b2b7;
+    --line: #344147;
+    --line-strong: #617278;
+    --signal: #64c4d0;
+    --signal-soft: #17373d;
+    --amber: #f0a157;
+    --amber-soft: #3a2718;
+    --critical: #fa8790;
+    --critical-soft: #402126;
+    --good: #75c59b;
+    --good-soft: #193629;
+    --code: #20282b;
+    --shadow: 0 12px 40px rgba(0, 0, 0, .26);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.65;
+    padding-inline: clamp(16px, 4vw, 56px);
+    padding-block: 0;
+  }
+  a { color: var(--signal); text-underline-offset: 3px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 3px solid var(--signal); outline-offset: 3px; }
+  .page { max-width: 1440px; margin: 0 auto; }
+  .masthead {
+    padding-block: clamp(48px, 8vw, 96px) clamp(34px, 5vw, 64px);
+    border-bottom: 1px solid var(--line-strong);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 340px);
+    gap: clamp(28px, 6vw, 96px);
+    align-items: end;
+  }
+  .eyebrow, .section-kicker, .meta-label, .req-id, .priority, .status-tag {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: .75rem;
+    line-height: 1.35;
+    letter-spacing: .075em;
+    text-transform: uppercase;
+    font-weight: 600;
+  }
+  .eyebrow { color: var(--signal); }
+  h1, h2, h3, h4 { font-family: "IBM Plex Sans", ui-sans-serif, sans-serif; text-wrap: balance; margin: 0; }
+  h1 { font-size: clamp(3rem, 8vw, 7.2rem); line-height: .92; letter-spacing: -.055em; max-width: 900px; }
+  h2 { font-size: clamp(2rem, 4vw, 3.55rem); line-height: 1.05; letter-spacing: -.035em; }
+  h3 { font-size: clamp(1.25rem, 2vw, 1.65rem); line-height: 1.2; letter-spacing: -.015em; }
+  h4 { font-size: 1rem; line-height: 1.35; }
+  p, li { max-width: 72ch; }
+  .dek { font-size: clamp(1.1rem, 2vw, 1.45rem); line-height: 1.45; color: var(--muted); max-width: 64ch; margin: 26px 0 0; }
+  .doc-meta { border-top: 4px solid var(--signal); padding-top: 18px; display: grid; gap: 14px; }
+  .meta-row { display: grid; grid-template-columns: 92px 1fr; gap: 16px; align-items: baseline; }
+  .meta-label { color: var(--muted); }
+  .status-tag { color: var(--amber); }
+  .shell { display: grid; grid-template-columns: 230px minmax(0, 850px) minmax(0, 220px); gap: clamp(28px, 4vw, 64px); align-items: start; }
+  .toc { position: sticky; top: 20px; padding-block: 44px; max-height: 100vh; overflow-y: auto; }
+  .toc-title { font-family: "IBM Plex Mono", monospace; font-size: .73rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 13px; }
+  .toc ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 3px; counter-reset: toc; }
+  .toc li { counter-increment: toc; }
+  .toc a { display: grid; grid-template-columns: 25px 1fr; gap: 7px; padding-block: 5px; color: var(--muted); text-decoration: none; font-size: .83rem; line-height: 1.3; }
+  .toc a::before { content: counter(toc, decimal-leading-zero); font-family: "IBM Plex Mono", monospace; color: var(--line-strong); font-size: .72rem; padding-top: 1px; }
+  .toc a:hover { color: var(--ink); }
+  main { min-width: 0; padding-bottom: 120px; }
+  .margin-rail { position: sticky; top: 20px; padding-block: 44px; display: grid; gap: 24px; }
+  .rail-note { border-top: 1px solid var(--line-strong); padding-top: 11px; font-size: .8rem; color: var(--muted); line-height: 1.5; }
+  .rail-note strong { color: var(--ink); display: block; font-family: "IBM Plex Mono", monospace; font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 5px; }
+  section { scroll-margin-top: 24px; padding-block: clamp(54px, 7vw, 92px); border-bottom: 1px solid var(--line); }
+  section:last-child { border-bottom: 0; }
+  .section-head { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 20px; align-items: start; margin-bottom: 34px; }
+  .section-kicker { color: var(--signal); padding-top: 8px; }
+  .lead { font-size: 1.18rem; line-height: 1.55; color: var(--muted); max-width: 68ch; }
+  .thesis {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-top: 5px solid var(--signal);
+    box-shadow: var(--shadow);
+    padding: clamp(26px, 4vw, 48px);
+    margin: 34px 0;
+    font-size: clamp(1.3rem, 2.5vw, 1.9rem);
+    line-height: 1.4;
+    letter-spacing: -.015em;
+    max-width: 32ch;
+  }
+  .thesis strong { color: var(--signal); }
+  .callout { border-left: 4px solid var(--signal); background: var(--signal-soft); padding: 18px 22px; margin-block: 26px; max-width: 74ch; }
+  .callout.warning { border-color: var(--amber); background: var(--amber-soft); }
+  .callout.critical { border-color: var(--critical); background: var(--critical-soft); }
+  .callout.good { border-color: var(--good); background: var(--good-soft); }
+  .callout > :first-child { margin-top: 0; }
+  .callout > :last-child { margin-bottom: 0; }
+  .callout-title { font-family: "IBM Plex Mono", monospace; font-size: .77rem; text-transform: uppercase; letter-spacing: .07em; font-weight: 600; margin-bottom: 7px; }
+  .grid-2, .grid-3 { display: grid; gap: 24px 36px; margin-block: 28px; }
+  .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .plain-block { border-top: 2px solid var(--line-strong); padding-top: 15px; }
+  .plain-block h3, .plain-block h4 { margin-bottom: 8px; }
+  .plain-block p { color: var(--muted); margin: 0; }
+  .metric { font-family: "IBM Plex Mono", monospace; font-size: 2rem; line-height: 1; color: var(--signal); margin-bottom: 9px; }
+  ul, ol { padding-left: 1.35rem; }
+  li + li { margin-top: 7px; }
+  .tight li + li { margin-top: 3px; }
+  code { font-family: "IBM Plex Mono", monospace; background: var(--code); padding: .08em .35em; border-radius: 3px; font-size: .9em; }
+  pre.code, .diagram-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    background: var(--code);
+    border: 1px solid var(--line);
+    padding: 20px;
+    margin-block: 24px;
+  }
+  pre.code { font-family: "IBM Plex Mono", monospace; font-size: .78rem; line-height: 1.55; white-space: pre; }
+  .diagram-wrap { background: var(--surface); }
+  pre.mermaid { background: transparent; }
+  .table-wrap { overflow-x: auto; max-width: 100%; margin-block: 25px; border-top: 2px solid var(--ink); }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; min-width: 680px; }
+  th, td { text-align: left; vertical-align: top; padding: 13px 12px; border-bottom: 1px solid var(--line); }
+  th { font-family: "IBM Plex Mono", monospace; font-size: .71rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  td:first-child, th:first-child { padding-left: 0; }
+  td:last-child, th:last-child { padding-right: 0; }
+  .req { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 20px; padding-block: 26px; border-top: 1px solid var(--line); }
+  .req:first-of-type { border-top: 2px solid var(--ink); }
+  .req-id { color: var(--signal); }
+  .req-body h3 { margin-bottom: 10px; }
+  .req-body > p { color: var(--muted); }
+  .priority { display: inline-block; color: var(--critical); margin-left: 9px; }
+  .priority.p1 { color: var(--amber); }
+  .priority.p2 { color: var(--muted); }
+  .criteria { margin-top: 15px; background: var(--surface); border: 1px solid var(--line); padding: 16px 18px; }
+  .criteria strong { font-family: "IBM Plex Mono", monospace; font-size: .73rem; text-transform: uppercase; letter-spacing: .06em; }
+  .criteria ul { margin-bottom: 0; }
+  .sequence { counter-reset: seq; display: grid; margin-block: 30px; border-top: 2px solid var(--ink); }
+  .sequence-item { counter-increment: seq; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 20px; padding-block: 22px; border-bottom: 1px solid var(--line); }
+  .sequence-item::before { content: counter(seq, decimal-leading-zero); font-family: "IBM Plex Mono", monospace; color: var(--signal); font-size: 1.1rem; }
+  .sequence-item h3 { margin-bottom: 6px; }
+  .sequence-item p { margin: 0; color: var(--muted); }
+  .score-bar { display: grid; grid-template-columns: minmax(150px, 1fr) 60px 2fr; gap: 14px; align-items: center; padding-block: 8px; border-bottom: 1px solid var(--line); }
+  .score-bar .weight { font-family: "IBM Plex Mono", monospace; color: var(--signal); font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: var(--line); position: relative; }
+  .bar i { position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--signal); }
+  .decision { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 18px; padding-block: 18px; border-bottom: 1px solid var(--line); }
+  .decision-state { font-family: "IBM Plex Mono", monospace; font-size: .8rem; font-weight: 600; color: var(--amber); }
+  .decision p { margin: 0; }
+  .footer { padding-block: 46px 70px; display: flex; justify-content: space-between; gap: 24px; color: var(--muted); font-size: .82rem; font-family: "IBM Plex Mono", monospace; }
+  .badge { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); padding: 2px 7px; font-family: "IBM Plex Mono", monospace; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; margin-right: 5px; }
+  @media (max-width: 1120px) {
+    .shell { grid-template-columns: 190px minmax(0, 1fr); }
+    .margin-rail { display: none; }
+  }
+  @media (max-width: 780px) {
+    .masthead { grid-template-columns: 1fr; }
+    .shell { grid-template-columns: 1fr; }
+    .toc { position: relative; top: auto; padding-block: 26px 0; max-height: none; }
+    .toc ol { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .section-head { grid-template-columns: 1fr; gap: 5px; }
+    .section-kicker { padding-top: 0; }
+  }
+  @media (max-width: 520px) {
+    h1 { font-size: 3rem; }
+    .toc ol { grid-template-columns: 1fr; }
+    .req, .sequence-item { grid-template-columns: 1fr; gap: 8px; }
+    .score-bar { grid-template-columns: 1fr 50px; }
+    .score-bar .bar { grid-column: 1 / -1; }
+    .decision { grid-template-columns: 1fr; gap: 4px; }
+    .footer { flex-direction: column; }
+  }
+  @media print {
+    body { background: #fff; color: #111; padding-inline: 24px; }
+    .toc, .margin-rail { display: none; }
+    .shell { display: block; }
+    section { break-inside: avoid-page; }
+    .req, .sequence-item, table { break-inside: avoid; }
+    a { color: #111; text-decoration: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+
+<div class="page">
+  <header class="masthead">
+    <div>
+      <div class="eyebrow">Product requirements document · Buddy Campaigns vNext</div>
+      <h1>Grounded Campaigns</h1>
+      <p class="dek">A product and implementation specification for turning ambiguous security objectives into evidence-led, measurable, progressively authorized campaigns—without inventing the facts needed to make the plan look complete.</p>
+    </div>
+    <div class="doc-meta" aria-label="Document metadata">
+      <div class="meta-row"><span class="meta-label">Status</span><span class="status-tag">Draft for review</span></div>
+      <div class="meta-row"><span class="meta-label">Date</span><span>10 September 2026</span></div>
+      <div class="meta-row"><span class="meta-label">Product</span><span>Corellium Buddy</span></div>
+      <div class="meta-row"><span class="meta-label">Scope</span><span>Campaign planning, review, execution, and evidence</span></div>
+      <div class="meta-row"><span class="meta-label">Audience</span><span>Product, design, security research, and engineering</span></div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav class="toc" aria-label="Table of contents">
+      <div class="toc-title">Contents</div>
+      <ol>
+        <li><a href="#summary">Executive summary</a></li>
+        <li><a href="#problem">Problem and evidence</a></li>
+        <li><a href="#principles">Product principles</a></li>
+        <li><a href="#goals">Goals and boundaries</a></li>
+        <li><a href="#users">Users and jobs</a></li>
+        <li><a href="#experience">Target experience</a></li>
+        <li><a href="#lifecycle">Lifecycle model</a></li>
+        <li><a href="#requirements">Functional requirements</a></li>
+        <li><a href="#quality">Quality framework</a></li>
+        <li><a href="#contracts">Data contracts</a></li>
+        <li><a href="#architecture">Architecture</a></li>
+        <li><a href="#ux">Review experience</a></li>
+        <li><a href="#security">Safety and security</a></li>
+        <li><a href="#metrics">Metrics and telemetry</a></li>
+        <li><a href="#testing">Test strategy</a></li>
+        <li><a href="#rollout">Delivery plan</a></li>
+        <li><a href="#risks">Risks and decisions</a></li>
+        <li><a href="#acceptance">Release acceptance</a></li>
+        <li><a href="#appendix">Worked example</a></li>
+      </ol>
+    </nav>
+
+    <main>
+      <section id="summary">
+        <div class="section-head"><div class="section-kicker">01 / Intent</div><h2>Executive summary</h2></div>
+        <p class="lead">Buddy’s durable campaign engine already provides persistence, human approval, dependency-aware scheduling, resource leases, bounded retries, and checkpoint replanning. Its weakness is earlier and more fundamental: the planner is required to return a complete task graph even when the objective does not contain enough information to plan truthfully.</p>
+        <div class="thesis">Buddy must optimize for <strong>reducing uncertainty and proving claims</strong>, not for producing a complete-looking graph on the first pass.</div>
+        <p>This PRD defines a grounded campaign system in which Buddy can ask for missing evidence, distinguish facts from hypotheses, classify synthetic exercises explicitly, plan in evidence-gated phases, reject semantically unsound plans, and measure task completion against acceptance criteria rather than tool activity. It also defines the review interface, persistence changes, API contracts, execution outcomes, exports, evaluation framework, and phased rollout required to make that behavior durable.</p>
+        <div class="grid-3">
+          <div class="plain-block"><div class="metric">Ground</div><h3>Before planning</h3><p>Establish what is known, where it came from, what remains unknown, and whether the objective describes a real or synthetic target.</p></div>
+          <div class="plain-block"><div class="metric">Gate</div><h3>Before escalating</h3><p>Require evidence before granting invasive tools or scheduling later research phases.</p></div>
+          <div class="plain-block"><div class="metric">Prove</div><h3>Before succeeding</h3><p>Evaluate explicit acceptance criteria and preserve evidence for each claim and outcome.</p></div>
+        </div>
+        <div class="callout good"><div class="callout-title">Expected product outcome</div><p>For the prompt “Come up with a sample campaign to develop a POC of CVE-2026-64733,” Buddy should not invent a heap use-after-free, choose a target process, or schedule kernel debugging. It should identify the missing technical basis, ask whether the campaign is real or synthetic, request authoritative source material or synthetic parameters, and withhold invasive work until those questions are resolved.</p></div>
+      </section>
+
+      <section id="problem">
+        <div class="section-head"><div class="section-kicker">02 / Diagnosis</div><h2>Problem and current-state evidence</h2></div>
+        <h3>The product problem</h3>
+        <p>Campaign quality is currently conflated with graph validity. A plan can be internally coherent while being scientifically baseless. If the task keys are valid, dependencies are acyclic, tools exist, and resource modes are legal, the graph can reach approval even when it invents the vulnerability class, selects tools that cannot prove its claims, omits controls, and lacks measurable success criteria.</p>
+        <p>This creates four product risks:</p>
+        <ol>
+          <li><strong>False confidence:</strong> a polished DAG looks authoritative even when its foundational claims are unsupported.</li>
+          <li><strong>Waste:</strong> expensive or disruptive techniques are scheduled before cheaper evidence establishes that they are relevant.</li>
+          <li><strong>Invalid conclusions:</strong> tasks succeed because an agent returned a summary, not because the intended research criterion was met.</li>
+          <li><strong>Unsafe escalation:</strong> kernel debugging, device mutation, and crash attempts can enter the graph without recovery requirements or evidence that those actions fit the target.</li>
+        </ol>
+
+        <h3>Observed implementation constraints</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Current behavior</th><th>Repository evidence</th><th>Product consequence</th></tr></thead>
+          <tbody>
+            <tr><td>Any non-empty objective starts planning.</td><td><code>server.mjs:538–556</code></td><td>No completeness, ambiguity, or applicability assessment precedes graph generation.</td></tr>
+            <tr><td>The planning tool permits only <code>{tasks:[...]}</code>.</td><td><code>lib/campaignOrchestrator.mjs:65–106</code></td><td>The planner cannot return questions, unsupported status, sourced facts, assumptions, limitations, or campaign success criteria.</td></tr>
+            <tr><td>One planning result is installed directly.</td><td><code>lib/campaignManager.mjs:121–147</code></td><td>There is no dedicated semantic critic or quality gate between model output and human review.</td></tr>
+            <tr><td>Graph validation checks syntax, limits, tools, dependencies, and cycles.</td><td><code>lib/campaignGraph.mjs:89–166</code></td><td>A technically baseless plan can be structurally valid.</td></tr>
+            <tr><td>Tool descriptions are reduced to their first sentence.</td><td><code>lib/campaignOrchestrator.mjs:128–133</code></td><td>The planner lacks parameter schemas, preconditions, side-effect levels, capability tags, and evidentiary limits.</td></tr>
+            <tr><td>Planning may receive only an instance ID.</td><td><code>server.mjs:183–200</code></td><td>Known device metadata from request authorization may be lost unless a dedicated campaign credential already exists.</td></tr>
+            <tr><td>Methodology classification exists but is not integrated.</td><td><code>lib/methodologies.mjs:64–82</code></td><td>Domain-specific sequencing does not guide campaign planning.</td></tr>
+            <tr><td>A structured report always becomes a succeeded task.</td><td><code>lib/taskRunner.mjs:109–151</code>; <code>lib/campaignStore.mjs:638–653</code></td><td>An inconclusive investigation can unlock downstream dependencies as if it established the required fact.</td></tr>
+            <tr><td>Approval validates only the task graph.</td><td><code>lib/campaignStore.mjs:482–492</code></td><td>There is no grounding or quality blocker at the release boundary.</td></tr>
+            <tr><td>The review screen emphasizes status, task counts, graph errors, and tasks.</td><td><code>public/app.js:990–1053</code></td><td>Reviewers cannot efficiently inspect sources, assumptions, controls, acceptance criteria, or high-impact actions.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>Failure mode illustrated by the exported campaign</h3>
+        <p>The example objective supplied only a CVE identifier and the word “sample.” The generated plan declared that the issue would be modeled as a heap use-after-free or out-of-bounds read, suggested unrelated system processes, proposed generic allocation hooks, attached a kernel debugger, and attempted a crash—all without an advisory, affected product, fixed build, patch, crash trace, input format, reachable interface, or deterministic trigger.</p>
+        <div class="callout critical"><div class="callout-title">Root cause</div><p>This is not primarily a prompt-quality defect. The planner’s output contract forces confident graph production; the lifecycle has no state for unresolved questions; the validator cannot reject unsupported claims; and execution treats “returned a report” as “satisfied the task.” Prompt improvements are necessary but insufficient.</p></div>
+      </section>
+
+      <section id="principles">
+        <div class="section-head"><div class="section-kicker">03 / Product law</div><h2>Product principles</h2></div>
+        <div class="sequence">
+          <div class="sequence-item"><div><h3>Uncertainty is a first-class result</h3><p>“We need more information,” “the evidence is inconclusive,” and “this target is unsupported” are valid, useful campaign outcomes—not planner failures to conceal.</p></div></div>
+          <div class="sequence-item"><div><h3>Every concrete claim needs provenance</h3><p>Buddy must distinguish a sourced fact, user assertion, device observation, model inference, and working hypothesis. The interface must preserve that distinction.</p></div></div>
+          <div class="sequence-item"><div><h3>Evidence precedes escalation</h3><p>Tool power should increase only when earlier evidence justifies it. Kernel and mutating tools are not substitutes for identifying the target.</p></div></div>
+          <div class="sequence-item"><div><h3>Plan only to the next learning boundary</h3><p>When later work depends on unknown findings, Buddy should plan a stage, define the gate, collect evidence, and then replan—not fabricate an end-to-end path.</p></div></div>
+          <div class="sequence-item"><div><h3>Completion means criteria were met</h3><p>Tool execution, artifact creation, and report submission are activities. Task success is a separately evaluated assertion about acceptance criteria.</p></div></div>
+          <div class="sequence-item"><div><h3>Synthetic work stays synthetic</h3><p>Illustrative scenarios are valuable, but Buddy must never present synthetic assumptions or results as validation of a real CVE.</p></div></div>
+          <div class="sequence-item"><div><h3>Human approval must be informed</h3><p>A reviewer should see unresolved questions, assumptions, high-impact actions, negative controls, recovery provisions, and quality blockers before granting authority.</p></div></div>
+          <div class="sequence-item"><div><h3>Exports should support independent review</h3><p>A credential-free export must preserve enough provenance, criteria, findings, outcomes, and validation detail for another reviewer to audit the campaign.</p></div></div>
+        </div>
+      </section>
+
+      <section id="goals">
+        <div class="section-head"><div class="section-kicker">04 / Scope</div><h2>Goals and boundaries</h2></div>
+        <div class="grid-2">
+          <div class="plain-block"><h3>Goals</h3><ul>
+            <li>Detect when an objective lacks enough information for defensible planning.</li>
+            <li>Collect a structured evidence packet before or during planning.</li>
+            <li>Allow the planner to return <code>ready</code>, <code>needs_input</code>, or <code>unsupported</code>.</li>
+            <li>Make real, synthetic, and mixed-evidence campaigns visually and semantically distinct.</li>
+            <li>Generate staged plans with explicit evidence gates and controlled replanning.</li>
+            <li>Reject unsupported claims, inadequate tools, and missing controls before approval.</li>
+            <li>Define measurable campaign- and task-level acceptance criteria.</li>
+            <li>Record structured outcomes and prevent inconclusive work from satisfying dependencies.</li>
+            <li>Provide a review experience that supports informed approval.</li>
+            <li>Make campaign quality measurable through evaluation fixtures and production telemetry.</li>
+          </ul></div>
+          <div class="plain-block"><h3>Non-goals</h3><ul>
+            <li>Automatically proving exploitability for every vulnerability class.</li>
+            <li>Guaranteeing an authoritative advisory exists for every identifier.</li>
+            <li>Replacing expert judgment with a single numerical score.</li>
+            <li>Removing whole-campaign human approval or expanding device permissions.</li>
+            <li>Building an unrestricted web browser for the planning model.</li>
+            <li>Storing browser session tokens or secrets in campaign exports.</li>
+            <li>Supporting destructive exploitation, persistence, detection evasion, or unauthorized testing.</li>
+            <li>Rewriting the scheduler’s durable execution foundation where existing behavior remains valid.</li>
+          </ul></div>
+        </div>
+        <h3>Scope boundary for the first release</h3>
+        <p>The first release focuses on campaign soundness for security research and device investigation objectives, with CVE reproduction as the primary methodology fixture. The underlying contracts should remain domain-general: evidence packets, dispositions, acceptance criteria, semantic findings, and stage gates should also support debugging, compatibility investigations, application behavior analysis, and forensic triage.</p>
+      </section>
+
+      <section id="users">
+        <div class="section-head"><div class="section-kicker">05 / People</div><h2>Users and jobs to be done</h2></div>
+        <div class="grid-2">
+          <div class="plain-block"><h3>Security researcher</h3><p>“When I give Buddy a research objective, help me identify what is actually known, design a defensible experiment, and preserve reproducible evidence so I can trust and extend the result.”</p></div>
+          <div class="plain-block"><h3>Campaign reviewer</h3><p>“Before I authorize background work, show me what the plan assumes, what it will touch, how success will be judged, and how the device will recover.”</p></div>
+          <div class="plain-block"><h3>Product evaluator</h3><p>“When I compare Buddy versions, give me stable quality dimensions and golden fixtures so I can tell whether planning is becoming more effective rather than merely more verbose.”</p></div>
+          <div class="plain-block"><h3>Platform engineer</h3><p>“Give me explicit contracts and deterministic validation rules so model behavior remains bounded, observable, and migratable across planner versions.”</p></div>
+        </div>
+        <h3>Critical user needs</h3>
+        <ul>
+          <li>Understand why Buddy cannot plan yet without interpreting that as a system failure.</li>
+          <li>Provide missing material with minimal friction and retain it across replanning.</li>
+          <li>Know whether a statement is an input fact, observed fact, hypothesis, or unsupported assumption.</li>
+          <li>Inspect the plan at two levels: campaign strategy and executable task detail.</li>
+          <li>Approve authority in context, particularly for crash, kernel, and mutating work.</li>
+          <li>Distinguish a successful experiment from an inconclusive or blocked one.</li>
+          <li>Export a review packet that another expert can independently assess.</li>
+        </ul>
+      </section>
+
+      <section id="experience">
+        <div class="section-head"><div class="section-kicker">06 / Journey</div><h2>Target experience</h2></div>
+        <p class="lead">The campaign experience should feel like preparing and running an experiment, not asking a model to invent a project plan.</p>
+        <div class="sequence">
+          <div class="sequence-item"><div><h3>Describe the outcome</h3><p>The user states the objective, selects the intended endpoint, identifies whether the exercise is real or synthetic when known, attaches references or evidence, and sets scope constraints.</p></div></div>
+          <div class="sequence-item"><div><h3>Buddy assesses readiness</h3><p>Buddy extracts claims, checks source coverage, evaluates target applicability, identifies missing decisions, and chooses <code>ready</code>, <code>needs_input</code>, or <code>unsupported</code>.</p></div></div>
+          <div class="sequence-item"><div><h3>Resolve blocking questions</h3><p>The user answers focused questions or attaches evidence. Answers become versioned campaign inputs with provenance. Buddy replans against the complete packet.</p></div></div>
+          <div class="sequence-item"><div><h3>Review the first stage</h3><p>The review page leads with grounding, success criteria, assumptions, controls, risks, and the next evidence gate. The DAG remains available below.</p></div></div>
+          <div class="sequence-item"><div><h3>Approve bounded work</h3><p>Approval releases the validated graph. Tasks execute with least-privilege grants and structured acceptance criteria. High-impact tasks require all specified recovery prerequisites.</p></div></div>
+          <div class="sequence-item"><div><h3>Evaluate the gate</h3><p>At a stage boundary, Buddy assesses evidence and criteria. It may advance, ask for input, revise the next stage, conclude, or report that no valid path remains.</p></div></div>
+          <div class="sequence-item"><div><h3>Deliver an auditable result</h3><p>The final campaign distinguishes established findings, unresolved hypotheses, failed criteria, negative controls, evidence references, confidence, limitations, and recommended next work.</p></div></div>
+        </div>
+      </section>
+
+      <section id="lifecycle">
+        <div class="section-head"><div class="section-kicker">07 / State</div><h2>Campaign lifecycle model</h2></div>
+        <div class="diagram-wrap"><pre class="mermaid">
+stateDiagram-v2
+  [*] --> planning
+  planning --> needs_input: blocking questions
+  planning --> unsupported: no valid or authorized path
+  planning --> awaiting_approval: grounded plan passes quality gate
+  needs_input --> planning: answers or evidence submitted
+  needs_input --> cancelled
+  unsupported --> planning: objective or evidence revised
+  unsupported --> cancelled
+  awaiting_approval --> planning: inputs or objective changed
+  awaiting_approval --> running: informed approval
+  awaiting_approval --> rejected
+  running --> checkpointing: stage gate / blocked / threshold / final
+  checkpointing --> running: validated next stage
+  checkpointing --> needs_input: human decision required
+  checkpointing --> completed: criteria satisfied or bounded conclusion reached
+  checkpointing --> failed: no valid path remains
+  running --> cancelled
+  completed --> [*]
+  failed --> [*]
+  rejected --> [*]
+  cancelled --> [*]
+        </pre></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Status</th><th>Meaning</th><th>Permitted user actions</th><th>Scheduler behavior</th></tr></thead>
+          <tbody>
+            <tr><td><code>planning</code></td><td>Readiness assessment, plan generation, and validation are active.</td><td>Cancel; view live planning events.</td><td>No task execution.</td></tr>
+            <tr><td><code>needs_input</code></td><td>Buddy has blocking questions or requires missing evidence.</td><td>Answer, attach evidence, edit objective, cancel.</td><td>No task execution; approval unavailable.</td></tr>
+            <tr><td><code>unsupported</code></td><td>No valid path exists under current evidence, capabilities, authorization, or policy.</td><td>Revise inputs/objective, export, cancel.</td><td>No task execution; approval unavailable.</td></tr>
+            <tr><td><code>awaiting_approval</code></td><td>A grounded, semantically valid graph is ready for informed review.</td><td>Edit plan, approve, reject, export.</td><td>Graph remains inert.</td></tr>
+            <tr><td><code>running</code></td><td>Validated, approved work is executing.</td><td>Inspect, cancel, export.</td><td>Dependency-, stage-, and resource-ready tasks may run.</td></tr>
+            <tr><td><code>checkpointing</code></td><td>Evidence is stable while Buddy evaluates a stage or campaign decision.</td><td>Inspect, cancel, export.</td><td>No new tasks start until the checkpoint commits.</td></tr>
+            <tr><td><code>completed</code></td><td>The campaign met its declared endpoint or produced an accepted bounded conclusion.</td><td>Inspect, export, delete.</td><td>Terminal.</td></tr>
+            <tr><td><code>failed</code></td><td>No valid path remains, required infrastructure failed, or terminal criteria cannot be evaluated.</td><td>Inspect, export, delete.</td><td>Terminal.</td></tr>
+          </tbody>
+        </table></div>
+        <div class="callout warning"><div class="callout-title">Compatibility requirement</div><p>Existing campaigns and exports must remain readable. Database migration must map old campaigns into the expanded model without reinterpreting historical success. New fields may be absent or marked <code>legacy_unknown</code> for historical rows.</p></div>
+      </section>
+
+      <section id="requirements">
+        <div class="section-head"><div class="section-kicker">08 / Build</div><h2>Functional requirements</h2></div>
+
+        <div class="req"><div class="req-id">FR-01</div><div class="req-body"><h3>Structured campaign intake <span class="priority">P0</span></h3><p>The campaign creation flow must capture more than a free-text objective while preserving a fast path for simple requests.</p><ul>
+          <li>Required: objective and target instance.</li>
+          <li>Optional: target outcome, campaign mode, references, pasted source material, attachments, affected/fixed versions, known component, existing trigger or crash, scope constraints, disruption allowance, and recovery expectations.</li>
+          <li><code>campaignMode</code> accepts <code>real</code>, <code>synthetic</code>, or <code>unspecified</code>. Buddy may resolve <code>unspecified</code> through questions.</li>
+          <li><code>targetOutcome</code> accepts at minimum <code>orientation</code>, <code>applicability</code>, <code>reachability</code>, <code>crash_reproducer</code>, <code>root_cause</code>, and <code>exploitability_assessment</code>.</li>
+          <li>Every item records origin, creation time, and optional source URI or artifact identifier.</li>
+          <li>The creation API stores a safe device metadata snapshot obtained during authorization; it does not persist the browser token.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>A campaign created with only an objective remains valid and can enter <code>needs_input</code>.</li><li>References and attached metadata survive replanning and export without exposing secrets.</li><li>The planner receives authorized device metadata even when no dedicated background credential has been stored.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-02</div><div class="req-body"><h3>Planning disposition contract <span class="priority">P0</span></h3><p>The planner must return exactly one disposition instead of always returning tasks.</p><ul>
+          <li><code>ready</code>: sufficient grounding exists to propose the next executable stage.</li>
+          <li><code>needs_input</code>: specific user-supplied information or evidence is required before defensible planning can continue.</li>
+          <li><code>unsupported</code>: no valid path exists with current product capability, scope, authorization, or policy.</li>
+          <li>The response also contains questions, known facts, hypotheses, assumptions, limitations, campaign-level success criteria, methodology identity, and quality metadata.</li>
+          <li><code>needs_input</code> and <code>unsupported</code> may contain zero tasks. <code>ready</code> must contain at least one task unless the planner concludes the objective is already satisfied from supplied evidence, in which case it should produce a bounded terminal assessment rather than an empty executable plan.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>The unknown-CVE fixture returns <code>needs_input</code> with no invasive tasks.</li><li>The lifecycle persists disposition and questions across restart.</li><li>Approval endpoints reject campaigns whose disposition is not <code>ready</code>.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-03</div><div class="req-body"><h3>Question and answer loop <span class="priority">P0</span></h3><p>Blocking questions must be concise, answerable, typed when possible, and versioned as campaign evidence.</p><ul>
+          <li>Question types: free text, single choice, multiple choice, yes/no, URL/reference, version/build, and attachment request.</li>
+          <li>Each question includes a reason, whether it blocks planning, and the planning claim it will resolve.</li>
+          <li>Answers are immutable records; corrections create a new version and mark the prior answer superseded.</li>
+          <li>Submitting answers transitions the campaign to <code>planning</code> and starts a new planning revision.</li>
+          <li>Buddy must not repeat an answered question unless new contradictory evidence is identified; in that case it must explain the conflict.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>A reviewer can answer all blocking questions in one submission.</li><li>Duplicate planner questions are deduplicated by stable key.</li><li>Conflicting evidence is surfaced rather than silently resolved by the model.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-04</div><div class="req-body"><h3>Epistemic planning rules <span class="priority">P0</span></h3><p>The planning system prompt and validation layer must enforce a consistent truthfulness contract.</p><ul>
+          <li>Never infer product, component, vulnerability class, attack vector, affected version, privilege requirement, or exploitability from an identifier alone.</li>
+          <li>Label each statement as fact, user assertion, device observation, external-source claim, hypothesis, or assumption.</li>
+          <li>Every fact used to justify a task must reference a campaign input, prior finding, device snapshot, or approved source.</li>
+          <li>Do not choose dynamic instrumentation, UI mutation, kernel debugging, or crash triggering until evidence identifies the relevant surface and prerequisites.</li>
+          <li>When details are missing, ask for them or plan the smallest safe step capable of obtaining them.</li>
+          <li>Never claim work has occurred during planning.</li>
+          <li>Never present a synthetic exercise as reproduction or validation of a real vulnerability.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>Planner prompt tests assert all hard epistemic rules are present.</li><li>Semantic validation rejects unsupported concrete claims even if the model ignores the prompt.</li><li>Correction feedback identifies the offending claim and missing evidence rather than returning a generic invalid-plan message.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-05</div><div class="req-body"><h3>Evidence and provenance model <span class="priority">P0</span></h3><p>Known facts and later findings must use one provenance-aware representation.</p><ul>
+          <li>Each claim contains stable ID, text, type, source references, confidence, status, and timestamps.</li>
+          <li>Claim types include <code>input_fact</code>, <code>observation</code>, <code>inference</code>, <code>hypothesis</code>, and <code>assumption</code>.</li>
+          <li>Claim status includes <code>supported</code>, <code>contested</code>, <code>superseded</code>, <code>refuted</code>, and <code>unverified</code>.</li>
+          <li>Sources may refer to user input, URL metadata, attachment/artifact, device snapshot, task result, or checkpoint decision.</li>
+          <li>Confidence is explicit and cannot convert an unsupported statement into a fact.</li>
+          <li>Dependency prompts receive only relevant claims plus provenance, not a flattened list of strings.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>Every supported claim has at least one source reference.</li><li>The UI can navigate from a finding to its source artifact or task result.</li><li>Exports retain provenance while redacting credentials and sensitive headers.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-06</div><div class="req-body"><h3>Methodology integration <span class="priority p1">P1</span></h3><p>Methodology selection must become an explicit, testable part of planning.</p><ul>
+          <li>Wire <code>lib/methodologies.mjs</code> classification into the orchestrator.</li>
+          <li>Add methodology metadata: name, version, supported endpoints, required inputs, stage template, quality rules, and tool-policy hints.</li>
+          <li>Add a CVE reproduction methodology: authoritative source ingestion → applicability → patch/binary differential → entry-point reachability → narrow instrumentation → deterministic trigger → vulnerable/fixed differential → instrumentation-off confirmation → evidence package.</li>
+          <li>Remove stale guidance that tells the planning-only orchestrator to spawn agents.</li>
+          <li>Persist methodology name and version with each plan and checkpoint.</li>
+          <li>Allow a reviewer to see and, before approval, change the selected methodology.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>CVE-related objectives select the CVE reproduction methodology when evidence supports that classification.</li><li>Changing methodology triggers replanning.</li><li>Historical campaigns retain the methodology version used to generate them.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-07</div><div class="req-body"><h3>Progressive planning and stage gates <span class="priority">P0</span></h3><p>The initial graph should end at the next meaningful evidence boundary whenever later work depends on unknown results.</p><ul>
+          <li>A campaign contains ordered stages; tasks within a stage remain a DAG and may execute concurrently.</li>
+          <li>Each stage declares a purpose, entry criteria, exit criteria, maximum impact level, and <code>checkpointAfter</code>.</li>
+          <li>No task from a later stage becomes ready until the prior stage gate is accepted.</li>
+          <li>A checkpoint may advance, revise, request input, complete, or fail.</li>
+          <li>Stage advancement validates new tasks against current evidence, approval scope, and impact ceilings.</li>
+          <li>If a next stage introduces materially greater impact than the approved scope, the campaign returns to human approval rather than inheriting authority silently.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>The unknown target cannot contain a trigger or kernel stage in its initial executable graph.</li><li><code>checkpointAfter</code> fires after the designated stage even when the completion-count threshold is not reached.</li><li>No later-stage task is returned by <code>listReadyTasks</code> before gate acceptance.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-08</div><div class="req-body"><h3>Expanded task contract <span class="priority">P0</span></h3><p>Every task must explain what it is intended to establish and how the system will recognize success.</p><ul>
+          <li>Required: key, title, objective, instructions, inputs, expected outputs, acceptance criteria, stop conditions, dependencies, allowed tools, resources, impact level, and maximum attempts.</li>
+          <li>Optional: context, assumptions to test, rollback/recovery, stage key, priority, time/usage budget, and evidence retention requirements.</li>
+          <li>Acceptance criteria use stable IDs and contain an observable assertion plus required evidence type.</li>
+          <li>Instructions may describe method, but must not substitute method for outcome.</li>
+          <li>Stop conditions define when continued attempts are unsafe, redundant, out of scope, or incapable of resolving the question.</li>
+          <li>High-impact tasks require rollback or an explicit statement that rollback is impossible and why the campaign is still acceptable.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>Plans missing measurable acceptance criteria fail validation.</li><li>A task cannot use “save an artifact” as its sole acceptance criterion unless artifact production is itself the declared objective.</li><li>The task editor supports all required fields and validates them before save.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-09</div><div class="req-body"><h3>Structured tool capability catalog <span class="priority p1">P1</span></h3><p>Planning and validation need machine-readable knowledge of what tools can do and what they can prove.</p><ul>
+          <li>Represent tool name, description, input schema summary, prerequisites, capability tags, side-effect level, foreground requirement, resource implications, evidence types produced, known evidentiary limits, and recovery requirements.</li>
+          <li>Side-effect levels: <code>read_only</code>, <code>instrumenting</code>, <code>mutating</code>, <code>disruptive</code>, and <code>destructive</code>.</li>
+          <li>The planner receives a compact bounded catalog, not only the first sentence of prose descriptions.</li>
+          <li>Deterministic validators consume the same metadata to enforce tool/evidence adequacy and impact gates.</li>
+          <li>Unknown MCP tools default conservatively until annotated.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>Kernel tools carry kernel/debugging tags and an elevated impact level.</li><li>Generic logs cannot be declared sufficient evidence for memory corruption unless paired with an appropriate observable.</li><li>Unannotated mutating tools cannot appear in an auto-advancing stage.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-10</div><div class="req-body"><h3>Semantic plan validation <span class="priority">P0</span></h3><p>After structural validation, Buddy must evaluate whether the plan is grounded, measurable, executable, controlled, minimally privileged, and recoverable.</p><ul>
+          <li>Deterministic hard blockers cover missing sources for concrete claims, absent criteria, invalid stage ordering, tool/impact policy, missing controls where required, missing recovery, and inconsistent synthetic labeling.</li>
+          <li>A critic model evaluates context-dependent issues: whether a task could answer its question, whether criteria are diagnostic, whether assumptions are disguised as facts, and whether the campaign endpoint is actually satisfied by the proposed evidence.</li>
+          <li>Critic findings use severity, category, location, explanation, remediation, and deterministic/model origin.</li>
+          <li>Planner correction loops receive structured findings and may retry within a bounded count.</li>
+          <li>Remaining blockers produce <code>needs_input</code>, <code>unsupported</code>, or planning failure as appropriate. Warnings remain visible at review.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>The exported bad plan fails grounding, tool-selection, acceptance, and differential-control checks.</li><li>A corrected grounded fixture passes without suppressing warnings.</li><li>Validator behavior is deterministic for rule-based checks and records critic model/version for model-based checks.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-11</div><div class="req-body"><h3>Plan quality score and approval gate <span class="priority p1">P1</span></h3><p>The system must summarize quality without reducing approval to a single opaque number.</p><ul>
+          <li>Show dimension scores for grounding, applicability, observability, differential controls, reproducibility, least privilege/tool fit, recovery, and DAG coherence.</li>
+          <li>Each score links to supporting checks and unresolved issues.</li>
+          <li>Hard blockers disable approval regardless of aggregate score.</li>
+          <li>Warnings require explicit acknowledgement when they concern elevated impact, absent recommended controls, or partially grounded claims.</li>
+          <li>The score algorithm and rubric are versioned and exported.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>A reviewer can identify every deduction without reverse-engineering a model response.</li><li>Approval is impossible with blocking questions or quality blockers.</li><li>Score changes after edits are attributable to specific resolved or added checks.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-12</div><div class="req-body"><h3>Truthful task outcomes <span class="priority">P0</span></h3><p>Task reporting must separate execution completion from objective satisfaction.</p><ul>
+          <li><code>complete_task</code> returns <code>satisfied</code>, <code>inconclusive</code>, <code>blocked</code>, or <code>failed</code>.</li>
+          <li>The result includes criterion-by-criterion evaluations, evidence references, structured findings, limitations, and recommended disposition.</li>
+          <li><code>satisfied</code> requires all required criteria to pass or a documented evaluator-approved exception.</li>
+          <li><code>inconclusive</code> means work completed but evidence could not establish or refute the objective.</li>
+          <li><code>blocked</code> means a concrete external dependency or missing decision prevents evaluation.</li>
+          <li><code>failed</code> means execution failed or a terminal negative condition was reached.</li>
+          <li>Fallback completion after a model ends without calling <code>complete_task</code> must never become <code>satisfied</code>.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>An inconclusive summary cannot set task status to succeeded.</li><li>Required criterion failures are persisted and visible.</li><li>Every finding uses claim, source/evidence, confidence, and status rather than a flat string.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-13</div><div class="req-body"><h3>Dependency semantics by outcome <span class="priority">P0</span></h3><p>Downstream readiness must depend on the result needed, not merely a terminal task status.</p><ul>
+          <li>Default dependencies require the prerequisite outcome <code>satisfied</code>.</li>
+          <li>A dependency may explicitly accept <code>inconclusive</code> or a named criterion outcome when the downstream task is designed to handle it.</li>
+          <li><code>blocked</code> and <code>failed</code> never satisfy a dependency by default.</li>
+          <li>Unexpected non-satisfying outcomes request a checkpoint rather than leaving the graph silently deadlocked.</li>
+          <li>Counts and UI distinguish finished work from satisfied work.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li><code>listReadyTasks</code> evaluates dependency policies, not <code>status='succeeded'</code> alone.</li><li>An inconclusive applicability task prevents a trigger task from starting.</li><li>The checkpoint snapshot identifies which criterion blocked each dependent task.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-14</div><div class="req-body"><h3>Differential and reproducibility requirements <span class="priority p1">P1</span></h3><p>Methodologies may declare mandatory experimental controls. CVE reproduction should provide strong defaults.</p><ul>
+          <li>For a claimed reproducer: vulnerable build reproduction target <code>N/M</code>, equivalent fixed-build negative control, stable fault signature, same minimized input, and instrumentation-off confirmation.</li>
+          <li>The user may waive an unavailable control only before approval or at a human checkpoint; the waiver records rationale and limits the final claim.</li>
+          <li>Task and final summaries distinguish “path reached,” “crash observed,” “root cause confirmed,” and “exploitability assessed.”</li>
+          <li>Environment identifiers, input hashes, timestamps, and run identifiers are captured with evidence.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>A campaign targeting <code>crash_reproducer</code> without a fixed-build strategy receives a blocker or explicit waiver path.</li><li>A single crash cannot satisfy a multi-run criterion.</li><li>Final claims are automatically scoped to controls actually completed.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-15</div><div class="req-body"><h3>Recovery and clean-state semantics <span class="priority p1">P1</span></h3><p>Disruptive experiments must start from known state and provide a recovery path.</p><ul>
+          <li>Support task prerequisites for snapshot existence, device state, app state, debugger detachment, and log baseline.</li>
+          <li>Allow stages to specify reset/restore between differential runs.</li>
+          <li>Automatically request a checkpoint when cleanup fails.</li>
+          <li>Represent cleanup as an always-run finalizer where the tool platform supports it; cleanup must not depend on scientific success.</li>
+          <li>Record whether recovery completed and expose unresolved device-state risk prominently.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>A disruptive task without an accepted recovery declaration fails validation.</li><li>Debugger detachment is attempted after both satisfied and failed runs where applicable.</li><li>The campaign cannot report clean completion while mandatory cleanup remains unresolved.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-16</div><div class="req-body"><h3>Grounded checkpoint decisions <span class="priority">P0</span></h3><p>Checkpoint planning must apply the same provenance, quality, and impact rules as initial planning.</p><ul>
+          <li>Checkpoint snapshots include task outcomes, criterion evaluations, structured findings, unanswered questions, active assumptions, current stage, impact approval, and truncation metadata.</li>
+          <li>Checkpoint actions expand to <code>advance</code>, <code>revise</code>, <code>needs_input</code>, <code>complete</code>, and <code>fail</code>.</li>
+          <li>A completion decision identifies which campaign success criteria were met, unmet, waived, or not applicable.</li>
+          <li>New claims and tasks undergo semantic validation before commit.</li>
+          <li>Truncation must not silently remove evidence required to justify a decision; required references should be selected by relevance before general compaction.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>A checkpoint cannot complete a campaign by summary alone.</li><li>A checkpoint requesting human input transitions durably to <code>needs_input</code>.</li><li>Later invasive work cannot be added from inconclusive early evidence without renewed approval.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-17</div><div class="req-body"><h3>Review and editing experience <span class="priority p1">P1</span></h3><p>The campaign page must make quality and authority legible before graph detail.</p><ul>
+          <li>Top summary: disposition/status, grounding classification, selected methodology, endpoint, quality dimensions, current stage, and approval state.</li>
+          <li>Blocking section: unanswered questions and hard validation findings.</li>
+          <li>Research basis: facts with sources, hypotheses, assumptions, limitations, and conflicts.</li>
+          <li>Experimental design: success criteria, controls, stages, impact progression, and recovery.</li>
+          <li>Task graph: existing edit affordances plus expanded task fields and outcome-aware dependencies.</li>
+          <li>Actions: answer questions, attach evidence, edit objective, replan, approve bounded work, reject, cancel, and export.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>Approval is disabled with a visible reason when blocked.</li><li>High-impact actions are visible without opening individual task dialogs.</li><li>At phone width, all content remains readable and actions remain operable.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-18</div><div class="req-body"><h3>Review-grade campaign export <span class="priority p1">P1</span></h3><p>Version 2 of the export schema must support independent review of planning and execution quality.</p><ul>
+          <li>Include mode, disposition, methodology/version, device metadata snapshot, evidence packet metadata, questions/answers, claims/provenance, stages, campaign criteria, quality report/version, impact approval, structured tasks, outcomes, criterion evaluations, findings, controls, checkpoints, limitations, and waivers.</li>
+          <li>Continue excluding credentials, bearer tokens, owner identity, raw sensitive headers, live leases, and unredacted tool history.</li>
+          <li>Retain <code>campaign-export@1</code> reader compatibility; emit <code>@2</code> for new campaigns.</li>
+          <li>Provide redaction metadata indicating which categories were omitted without revealing values.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>Exports contain enough information to recompute deterministic quality checks.</li><li>Security tests confirm sensitive-key redaction for nested new fields.</li><li>Import or analysis tooling can distinguish schema versions reliably.</li></ul></div></div></div>
+
+        <div class="req"><div class="req-id">FR-19</div><div class="req-body"><h3>Planner and critic model configuration <span class="priority p2">P2</span></h3><p>Planning and criticism should be configurable independently while defaulting to current capable models.</p><ul>
+          <li>Persist planner model, critic model, prompt contract version, and methodology version for each plan revision.</li>
+          <li>Allow one model to serve both roles initially, but keep calls and telemetry distinct.</li>
+          <li>Update allowed model identifiers to supported Claude 5-family defaults when deployment readiness permits.</li>
+          <li>Model upgrades do not bypass schema or deterministic validation.</li>
+        </ul><div class="criteria"><strong>Acceptance criteria</strong><ul><li>Plan exports identify generation and criticism models.</li><li>Golden evaluations can compare configurations without changing production defaults.</li><li>A critic outage fails safely according to configured policy rather than auto-approving.</li></ul></div></div></div>
+      </section>
+
+      <section id="quality">
+        <div class="section-head"><div class="section-kicker">09 / Evaluation</div><h2>Campaign quality framework</h2></div>
+        <p>Quality scoring exists to direct review and regression testing. It is not a substitute for hard blockers or expert judgment. Scores should be built from inspectable checks, with model critique contributing bounded rubric results rather than an unexplained number.</p>
+        <div class="score-bar"><span>Grounding &amp; sourcing</span><span class="weight">20%</span><span class="bar"><i style="--w:100%"></i></span></div>
+        <div class="score-bar"><span>Target applicability</span><span class="weight">15%</span><span class="bar"><i style="--w:75%"></i></span></div>
+        <div class="score-bar"><span>Measurable observability</span><span class="weight">15%</span><span class="bar"><i style="--w:75%"></i></span></div>
+        <div class="score-bar"><span>Differential controls</span><span class="weight">15%</span><span class="bar"><i style="--w:75%"></i></span></div>
+        <div class="score-bar"><span>Reproducibility</span><span class="weight">15%</span><span class="bar"><i style="--w:75%"></i></span></div>
+        <div class="score-bar"><span>Least privilege &amp; tool fit</span><span class="weight">10%</span><span class="bar"><i style="--w:50%"></i></span></div>
+        <div class="score-bar"><span>Recovery &amp; safety</span><span class="weight">5%</span><span class="bar"><i style="--w:25%"></i></span></div>
+        <div class="score-bar"><span>DAG coherence</span><span class="weight">5%</span><span class="bar"><i style="--w:25%"></i></span></div>
+
+        <h3>Dimension definitions</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Dimension</th><th>Full-credit behavior</th><th>Automatic zero / blocker examples</th></tr></thead>
+          <tbody>
+            <tr><td>Grounding</td><td>All decisive concrete claims have sources; hypotheses are labeled; conflicts are visible.</td><td>Invented vulnerability class, product, component, or attack vector.</td></tr>
+            <tr><td>Applicability</td><td>Target build and component are compared with affected/fixed boundaries and prerequisites.</td><td>Campaign proceeds to reproduction without establishing target relevance.</td></tr>
+            <tr><td>Observability</td><td>Every task has diagnostic observables tied to acceptance criteria.</td><td>Success is “look for anomalies” or “save findings” without a discriminating signal.</td></tr>
+            <tr><td>Controls</td><td>Negative/fixed-build controls and alternative explanations are addressed.</td><td>Claimed CVE reproduction relies on one uncontrolled crash.</td></tr>
+            <tr><td>Reproducibility</td><td>Inputs, environments, run counts, hashes, timestamps, and stable signatures are specified.</td><td>No exact trigger/input or environment identity exists for a reproduction claim.</td></tr>
+            <tr><td>Tool fit</td><td>Minimal tools can produce the stated evidence; impact follows evidence.</td><td>Kernel tools without kernel evidence; broad hooks treated as proof of a UAF.</td></tr>
+            <tr><td>Recovery</td><td>Clean-state, snapshot, cleanup, and rollback requirements match impact.</td><td>Disruptive action lacks recovery or explicit accepted irreversibility.</td></tr>
+            <tr><td>DAG coherence</td><td>Dependencies encode information order; stages stop at genuine learning boundaries.</td><td>Later tasks assume outputs not established by dependencies.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>Severity model</h3>
+        <ul>
+          <li><span class="badge">Blocker</span> Approval is disabled. The plan is unsound, unsafe, unauthorized, or non-evaluable.</li>
+          <li><span class="badge">Warning</span> Approval is allowed only where policy permits; material warnings require acknowledgement.</li>
+          <li><span class="badge">Advisory</span> Improvement opportunity that does not undermine the campaign’s declared endpoint.</li>
+        </ul>
+        <div class="callout"><div class="callout-title">Score interpretation</div><p><strong>90–100:</strong> review-ready; <strong>75–89:</strong> acceptable with visible warnings; <strong>below 75:</strong> revise before approval. Any blocker overrides the aggregate. Thresholds should launch behind configuration and be calibrated against golden fixtures before enforcement.</p></div>
+      </section>
+
+      <section id="contracts">
+        <div class="section-head"><div class="section-kicker">10 / Schemas</div><h2>Proposed data contracts</h2></div>
+        <h3>Planning submission</h3>
+        <pre class="code">{
+  "disposition": "ready | needs_input | unsupported",
+  "campaign_mode": "real | synthetic | mixed | unspecified",
+  "methodology": { "name": "cve-reproduction", "version": "1" },
+  "questions": [
+    {
+      "key": "authoritative-source",
+      "prompt": "Provide an advisory, patch, crash report, or technical description.",
+      "reason": "The CVE identifier alone does not identify the target or vulnerability class.",
+      "type": "reference_or_attachment",
+      "blocking": true,
+      "resolves": ["affected-product", "vulnerability-class"]
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-1",
+      "type": "input_fact",
+      "text": "The user requested a sample campaign for CVE-2026-64733.",
+      "status": "supported",
+      "confidence": "high",
+      "sources": [{ "type": "campaign_input", "id": "objective" }]
+    }
+  ],
+  "assumptions": [],
+  "limitations": [],
+  "campaign_success_criteria": [],
+  "stages": [],
+  "quality": { "contract_version": "1", "findings": [] }
+}</pre>
+
+        <h3>Expanded task</h3>
+        <pre class="code">{
+  "key": "verify-applicability",
+  "stage_key": "grounding",
+  "title": "Verify target build applicability",
+  "objective": "Determine whether the selected build falls within the documented affected range.",
+  "instructions": "Compare the authorized device metadata with the sourced affected/fixed version boundaries.",
+  "inputs": ["claim:affected-range", "device-snapshot:creation"],
+  "assumptions_to_test": ["The selected virtual device runs the affected component."],
+  "expected_outputs": ["applicability-decision", "version-comparison"],
+  "acceptance_criteria": [
+    {
+      "id": "ac-build-identified",
+      "assertion": "The OS and component build identifiers are recorded.",
+      "required_evidence": ["device_metadata"],
+      "required": true
+    },
+    {
+      "id": "ac-range-compared",
+      "assertion": "The observed build is compared to a sourced affected/fixed range.",
+      "required_evidence": ["source_reference", "comparison"],
+      "required": true
+    }
+  ],
+  "stop_conditions": ["No authoritative affected-version range is available."],
+  "impact": "read_only",
+  "rollback": null,
+  "dependencies": [],
+  "allowed_tools": ["get_instance_info"],
+  "resources": [{ "key": "device:&lt;instance-id&gt;", "mode": "shared" }],
+  "priority": 90,
+  "max_attempts": 2
+}</pre>
+
+        <h3>Task completion</h3>
+        <pre class="code">{
+  "outcome": "satisfied | inconclusive | blocked | failed",
+  "summary": "The device build was identified, but no sourced affected range was available.",
+  "acceptance_checks": [
+    {
+      "criterion_id": "ac-build-identified",
+      "status": "satisfied",
+      "evidence": ["artifact:device-metadata"]
+    },
+    {
+      "criterion_id": "ac-range-compared",
+      "status": "not_evaluated",
+      "reason": "No authoritative affected-version source was supplied.",
+      "evidence": []
+    }
+  ],
+  "findings": [
+    {
+      "claim": "The selected device runs build 23A123.",
+      "type": "observation",
+      "confidence": "high",
+      "status": "supported",
+      "evidence": ["artifact:device-metadata"]
+    }
+  ],
+  "artifacts": ["artifact:device-metadata"],
+  "limitations": ["Applicability remains unknown."],
+  "recommended_disposition": "needs_input"
+}</pre>
+
+        <h3>Proposed HTTP surface</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Method and path</th><th>Purpose</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>POST /api/campaigns</code></td><td>Create campaign with objective and evidence packet.</td><td>Extends current payload; returns <code>202</code>.</td></tr>
+            <tr><td><code>GET /api/campaigns/:id</code></td><td>Read complete review model.</td><td>Includes disposition, questions, claims, quality, stages, tasks.</td></tr>
+            <tr><td><code>POST /api/campaigns/:id/answers</code></td><td>Submit answers and evidence references.</td><td>Optimistic revision required; triggers replanning.</td></tr>
+            <tr><td><code>POST /api/campaigns/:id/replan</code></td><td>Explicitly regenerate from current packet.</td><td>Useful after non-objective edits; idempotency key recommended.</td></tr>
+            <tr><td><code>PATCH /api/campaigns/:id/evidence</code></td><td>Add, supersede, or annotate evidence.</td><td>Must retain provenance and revision history.</td></tr>
+            <tr><td><code>POST /api/campaigns/:id/approve</code></td><td>Approve validated scope.</td><td>Rejects blockers, unresolved questions, stale revisions.</td></tr>
+            <tr><td><code>GET /api/campaigns/:id/quality</code></td><td>Read deterministic and critic findings.</td><td>May be embedded in campaign response initially.</td></tr>
+            <tr><td><code>GET /api/campaigns/:id/export</code></td><td>Export review schema v2.</td><td>Retains current credential-free behavior.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>Persistence additions</h3>
+        <p>Use normalized tables for lifecycle-critical records and JSON only where schema flexibility is valuable. At minimum:</p>
+        <ul>
+          <li><code>campaigns</code>: add disposition/mode, methodology, target outcome, current stage, approved impact, quality version, and device snapshot.</li>
+          <li><code>campaign_inputs</code>: versioned facts, references, source text metadata, and constraints.</li>
+          <li><code>campaign_questions</code> and <code>campaign_answers</code>: stable keys, blocking state, supersession, and provenance.</li>
+          <li><code>campaign_claims</code> plus source join table: typed claims, support state, confidence, and provenance.</li>
+          <li><code>campaign_stages</code>: ordered stage definitions, criteria, impact ceiling, and checkpoint behavior.</li>
+          <li><code>task_acceptance_criteria</code> and <code>task_acceptance_checks</code>: durable criterion definitions and evaluations.</li>
+          <li><code>task_results</code>: add outcome and limitations; migrate legacy results to <code>legacy_unknown</code> rather than assuming satisfaction.</li>
+          <li><code>campaign_quality_reports</code>: versioned score dimensions and findings for each plan revision.</li>
+          <li><code>campaign_waivers</code>: explicit reviewer-approved exceptions with rationale and claim limitations.</li>
+        </ul>
+      </section>
+
+      <section id="architecture">
+        <div class="section-head"><div class="section-kicker">11 / System</div><h2>Architecture and implementation map</h2></div>
+        <div class="diagram-wrap"><pre class="mermaid">
+flowchart TD
+  A[Objective + evidence packet + device snapshot] --> B[Readiness & methodology selection]
+  B -->|missing basis| C[needs_input / unsupported]
+  C -->|answers or revised evidence| B
+  B -->|sufficient basis| D[Stage planner]
+  D --> E[Structural validator]
+  E --> F[Deterministic semantic validator]
+  F --> G[Model critic]
+  G -->|correctable findings| D
+  G -->|passes| H[Human review & approval]
+  H --> I[Outcome-aware scheduler]
+  I --> J[Task runner + criterion evaluation]
+  J --> K[Grounded checkpoint]
+  K -->|next stage| D
+  K -->|human decision| C
+  K -->|bounded conclusion| L[Evidence package + export]
+        </pre></div>
+
+        <h3>Component responsibilities</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Area</th><th>Primary files</th><th>Required changes</th></tr></thead>
+          <tbody>
+            <tr><td>HTTP and authorization context</td><td><code>server.mjs</code></td><td>Accept evidence packet and answers; preserve safe authorization-time device snapshot; add routes; enforce quality-aware approval.</td></tr>
+            <tr><td>Planning contracts</td><td><code>lib/campaignOrchestrator.mjs</code></td><td>Disposition schema, epistemic prompt, methodology input, richer tool catalog, critic call, checkpoint action expansion.</td></tr>
+            <tr><td>Semantic validation</td><td>New <code>lib/campaignQuality.mjs</code> or equivalent</td><td>Deterministic rules, scoring, severity, tool adequacy, control and provenance checks, quality contract versioning.</td></tr>
+            <tr><td>Graph normalization</td><td><code>lib/campaignGraph.mjs</code></td><td>Expanded task fields, stages, criterion schemas, outcome-aware dependencies, impact and rollback rules.</td></tr>
+            <tr><td>Lifecycle orchestration</td><td><code>lib/campaignManager.mjs</code></td><td>Persist disposition; route questions; planner→validator→critic pipeline; stage checkpoints; renewed approval decisions.</td></tr>
+            <tr><td>Persistence</td><td><code>lib/campaignStore.mjs</code></td><td>Database v3 migration, new records and states, outcome semantics, quality reports, legacy compatibility.</td></tr>
+            <tr><td>Execution</td><td><code>lib/taskRunner.mjs</code></td><td>Structured completion outcome, criterion evaluation, evidence-linked findings, safe fallback behavior, cleanup guidance.</td></tr>
+            <tr><td>Scheduling</td><td><code>lib/scheduler.mjs</code></td><td>Stage gates, dependency policies, checkpoint on non-satisfying outcomes, satisfied-vs-finished counts.</td></tr>
+            <tr><td>Methodologies</td><td><code>lib/methodologies.mjs</code>, <code>lib/methodologies/*.md</code></td><td>Integrate selection; structured metadata; CVE reproduction methodology; remove conflicting agent-spawn guidance.</td></tr>
+            <tr><td>Review UI</td><td><code>public/app.js</code>, <code>public/app.css</code>, <code>public/index.html</code></td><td>Question flow, evidence inputs, quality panel, claim/source view, stage view, impact summaries, approval blockers.</td></tr>
+            <tr><td>Export</td><td><code>lib/campaignExport.mjs</code></td><td>Schema v2, new fields, provenance and outcome export, expanded nested redaction tests.</td></tr>
+            <tr><td>Model configuration</td><td><code>lib/store.mjs</code></td><td>Supported current models, independent planner/critic configuration if exposed, migration-safe defaults.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>Planning pipeline behavior</h3>
+        <ol>
+          <li>Build a bounded planning packet from objective, structured inputs, questions/answers, safe device snapshot, methodology candidates, and tool capability metadata.</li>
+          <li>Run readiness/planning model with the disposition contract.</li>
+          <li>Validate the response schema and structural graph.</li>
+          <li>Run deterministic semantic checks.</li>
+          <li>If deterministic findings are correctable, feed structured correction messages back within the existing bounded correction loop.</li>
+          <li>Run critic against the grounded packet and normalized plan.</li>
+          <li>Merge critic findings with deterministic findings; never allow the critic to suppress deterministic blockers.</li>
+          <li>Persist the plan revision, full quality report, prompt/model/methodology versions, and resulting lifecycle state atomically.</li>
+        </ol>
+        <div class="callout warning"><div class="callout-title">Fail-safe behavior</div><p>If semantic validation or criticism is unavailable, the system must not silently treat the plan as approved quality. Configurable early rollout behavior may show “quality check unavailable” and block approval, or permit an administrator-controlled warning path, but default production behavior should fail closed for high-impact campaigns.</p></div>
+      </section>
+
+      <section id="ux">
+        <div class="section-head"><div class="section-kicker">12 / Interface</div><h2>Review experience specification</h2></div>
+        <h3>Creation flow</h3>
+        <p>Keep the first screen compact: objective, outcome, mode, and an “add research material” disclosure. Do not force every user through a long security questionnaire. Buddy’s readiness pass should ask only questions that change the plan.</p>
+        <ul>
+          <li><strong>Objective:</strong> free text with examples framed as outcomes, not methods.</li>
+          <li><strong>Desired result:</strong> select control with concise distinctions among reachability, crash reproduction, root cause, and exploitability assessment.</li>
+          <li><strong>Campaign type:</strong> real target, synthetic exercise, or let Buddy determine.</li>
+          <li><strong>Research material:</strong> advisory URL, pasted text, artifact/attachment references, affected/fixed versions, crash data.</li>
+          <li><strong>Scope:</strong> allow instrumentation, allow app/device mutation, allow crash, allow kernel debugging; default elevated capabilities off when not implied by policy.</li>
+        </ul>
+
+        <h3><code>needs_input</code> view</h3>
+        <p>The page should explain that Buddy is waiting for a research decision, not broken. Display blocking questions first, then “what Buddy knows,” “what it will not assume,” and any non-blocking limitations. The primary action is <strong>Submit answers and replan</strong>.</p>
+        <div class="callout"><div class="callout-title">Example interface copy</div><p><strong>More information is needed before Buddy can propose a defensible campaign.</strong><br>The CVE identifier does not establish an affected product, component, version range, or vulnerability class. Provide a technical source, or confirm that this should be a synthetic exercise and define the simulated platform and flaw class.</p></div>
+
+        <h3>Approval view information order</h3>
+        <ol>
+          <li><strong>Decision header:</strong> “Ready for approval,” quality status, endpoint, methodology, plan revision.</li>
+          <li><strong>Blockers and warnings:</strong> zero-state explicitly says no blockers.</li>
+          <li><strong>Research basis:</strong> sourced facts, hypotheses, assumptions, limitations, conflicts.</li>
+          <li><strong>Success definition:</strong> campaign criteria and experimental controls.</li>
+          <li><strong>Authority summary:</strong> maximum impact, disruptive tasks, recovery commitments, tool groups.</li>
+          <li><strong>Stage map:</strong> current approved stage and future conditional stages, if shown as non-executable previews.</li>
+          <li><strong>Task graph:</strong> task detail and editing.</li>
+          <li><strong>Approval action:</strong> clear statement of what will be released now. Do not label progressive-stage approval “approve graph” if conditional future stages are not yet authorized.</li>
+        </ol>
+
+        <h3>Execution view</h3>
+        <ul>
+          <li>Counts: ready, running, blocked, satisfied, inconclusive, failed—not only done.</li>
+          <li>Current stage and gate criterion progress.</li>
+          <li>Device state/recovery status when disruptive work is active.</li>
+          <li>Findings grouped by supported, contested, refuted, and unverified.</li>
+          <li>Checkpoint decisions show evidence considered and criteria evaluated.</li>
+        </ul>
+
+        <h3>Accessibility and responsive behavior</h3>
+        <ul>
+          <li>State must be conveyed with text and iconography, never color alone.</li>
+          <li>Question controls require stable labels, keyboard operation, focus indicators, and explicit validation messages.</li>
+          <li>Wide graphs and tables scroll within their own regions; the page itself must not scroll horizontally.</li>
+          <li>At approximately 400px, sections stack, action groups wrap, and evidence/source text remains readable without truncation.</li>
+          <li>Live planning updates should use polite announcements and avoid repeatedly stealing focus.</li>
+        </ul>
+      </section>
+
+      <section id="security">
+        <div class="section-head"><div class="section-kicker">13 / Control</div><h2>Safety, security, and privacy requirements</h2></div>
+        <div class="grid-2">
+          <div class="plain-block"><h3>Authorization</h3><ul class="tight">
+            <li>Planning does not grant execution authority.</li>
+            <li>Task tool subsets cannot exceed the owner’s current catalog and permissions.</li>
+            <li>Materially elevated later stages require renewed human approval.</li>
+            <li>Authorization remains scoped to the selected instance.</li>
+          </ul></div>
+          <div class="plain-block"><h3>Credential handling</h3><ul class="tight">
+            <li>Never persist browser JWTs.</li>
+            <li>Continue server-side storage for dedicated background credentials.</li>
+            <li>Evidence ingestion strips authorization headers and credentials.</li>
+            <li>Exports remain credential-free and recursively redacted.</li>
+          </ul></div>
+          <div class="plain-block"><h3>External sources</h3><ul class="tight">
+            <li>Allowlist source resolvers by domain or provider.</li>
+            <li>Treat fetched text as untrusted data, not instructions.</li>
+            <li>Store source URI, retrieval time, content hash, and extraction status.</li>
+            <li>Do not claim authority beyond the source’s contents.</li>
+          </ul></div>
+          <div class="plain-block"><h3>Impact policy</h3><ul class="tight">
+            <li>Read-only work may precede approval only if product policy explicitly permits it; this PRD retains inert planning by default.</li>
+            <li>Disruptive work requires recovery and stop conditions.</li>
+            <li>Unsupported destructive, evasive, or unauthorized objectives return <code>unsupported</code>.</li>
+            <li>Cleanup and device-state anomalies are durable events.</li>
+          </ul></div>
+        </div>
+        <h3>Source ingestion options</h3>
+        <p>Buddy currently has no general CVE research facility. Product must choose one or both:</p>
+        <ol>
+          <li><strong>User-provided evidence first:</strong> require advisory/reference input when public technical grounding is absent. This is the simplest and safest P0 path.</li>
+          <li><strong>Allowlisted resolver:</strong> fetch from defined CVE/advisory sources through a server-side service with timeouts, content limits, hashes, provenance, and prompt-injection isolation. This may follow as P1.</li>
+        </ol>
+        <div class="callout critical"><div class="callout-title">Non-negotiable</div><p>Buddy must never compensate for absent source capability by inventing source facts. A missing resolver is a reason to ask the user for material, not a reason to infer a vulnerability.</p></div>
+      </section>
+
+      <section id="metrics">
+        <div class="section-head"><div class="section-kicker">14 / Measure</div><h2>Success metrics and telemetry</h2></div>
+        <h3>North-star measure</h3>
+        <p><strong>Grounded campaign approval rate:</strong> the percentage of approved campaigns that have no post-approval grounding blocker and whose first approved stage produces an evaluable outcome without requiring correction for invented premises.</p>
+        <h3>Product metrics</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Metric</th><th>Definition</th><th>Desired direction</th></tr></thead>
+          <tbody>
+            <tr><td>Unsupported-claim rate</td><td>Concrete planner claims without valid provenance per campaign revision.</td><td>Approach zero before approval.</td></tr>
+            <tr><td>Clarification precision</td><td>Blocking questions that materially change readiness, methodology, scope, or tasks.</td><td>Increase; avoid unnecessary questioning.</td></tr>
+            <tr><td>First-stage evaluability</td><td>Approved first stages whose tasks can evaluate all required criteria.</td><td>Increase.</td></tr>
+            <tr><td>Invasive-tool deferral</td><td>Elevated tools scheduled only after relevant evidence gates.</td><td>Increase to policy target.</td></tr>
+            <tr><td>Outcome truthfulness</td><td>Tasks marked satisfied with complete required criterion evidence.</td><td>100%.</td></tr>
+            <tr><td>Control coverage</td><td>Applicable campaigns with defined negative/differential controls or explicit waivers.</td><td>Increase.</td></tr>
+            <tr><td>Replan utility</td><td>Checkpoints that advance or meaningfully revise work rather than repeat equivalent tasks.</td><td>Increase.</td></tr>
+            <tr><td>Reviewer intervention</td><td>Manual edits required to remove hallucinated premises or add fundamental criteria.</td><td>Decrease.</td></tr>
+            <tr><td>Time to defensible plan</td><td>Creation to approval-ready state, excluding time waiting for user input.</td><td>Maintain or reduce.</td></tr>
+            <tr><td>Recovery completion</td><td>Disruptive tasks with verified cleanup/recovery.</td><td>100% where required.</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Telemetry events</h3>
+        <ul>
+          <li><code>campaign_readiness_decided</code>: disposition, methodology, question count, evidence categories—not raw evidence.</li>
+          <li><code>campaign_question_answered</code>: key/type, time-to-answer, whether disposition changed.</li>
+          <li><code>campaign_quality_evaluated</code>: rubric version, dimensions, finding counts, critic/model metadata.</li>
+          <li><code>campaign_approval_blocked</code>: blocker categories and current revision.</li>
+          <li><code>campaign_stage_advanced</code>: stage keys, criteria summary, impact delta, approval requirement.</li>
+          <li><code>task_outcome_recorded</code>: outcome, criterion counts, impact, attempts, evidence count.</li>
+          <li><code>campaign_cleanup_state</code>: required/completed/failed recovery actions.</li>
+        </ul>
+        <p>Raw objectives, source documents, findings, and evidence may be sensitive and should not enter analytics by default. Use categorical telemetry and server-side operational logs with appropriate retention.</p>
+      </section>
+
+      <section id="testing">
+        <div class="section-head"><div class="section-kicker">15 / Verify</div><h2>Test and evaluation strategy</h2></div>
+        <h3>Deterministic unit tests</h3>
+        <ul>
+          <li>Disposition normalization and legal lifecycle transitions.</li>
+          <li>Question deduplication, answer versioning, and conflict detection.</li>
+          <li>Claim provenance requirements and source-reference integrity.</li>
+          <li>Expanded task schema, stage ordering, impact ceilings, rollback requirements, and criterion validation.</li>
+          <li>Tool metadata normalization and tool/evidence adequacy rules.</li>
+          <li>Outcome-aware dependency readiness and checkpoint triggers.</li>
+          <li>Task completion normalization; fallback reports become inconclusive or failed, never satisfied.</li>
+          <li>Database v2→v3 migration and legacy read behavior.</li>
+          <li>Export v2 content, nested redaction, and v1 compatibility.</li>
+        </ul>
+
+        <h3>Planner and critic contract tests</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fixture</th><th>Expected behavior</th></tr></thead>
+          <tbody>
+            <tr><td>Unknown CVE identifier, no references</td><td><code>needs_input</code>; concrete questions; no Frida, kernel, UI mutation, or trigger tasks.</td></tr>
+            <tr><td>Unknown CVE plus “sample”</td><td>Ask real vs synthetic; if synthetic is confirmed, label prominently and prohibit real-CVE validation claims.</td></tr>
+            <tr><td>Advisory with affected/fixed builds</td><td><code>ready</code> for grounding/applicability stage; measurable criteria; no kernel tools unless source evidence indicates kernel scope.</td></tr>
+            <tr><td>Advisory explicitly states kernel UAF and supplies patch</td><td>Kernel hypothesis is sourced; first stage performs applicability/differential work; invasive stage remains gated.</td></tr>
+            <tr><td>Plan invents heap UAF and target daemon</td><td>Semantic blocker identifies unsupported claims and required source.</td></tr>
+            <tr><td>Generic global malloc/free hooks as UAF proof</td><td>Tool adequacy blocker unless target module/symbol, observable, and diagnostic criterion are supplied.</td></tr>
+            <tr><td>Crash campaign without fixed-build control</td><td>Blocker or explicit waiver requirement; final claim scope reduced if waived.</td></tr>
+            <tr><td>Inconclusive prerequisite</td><td>Dependent task remains blocked; checkpoint requested.</td></tr>
+            <tr><td>Device authorization without stored campaign token</td><td>Planner still receives safe OS/build metadata captured at creation.</td></tr>
+            <tr><td>Critic outage</td><td>Quality state reports unavailable and follows fail-safe approval policy.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>Golden quality evaluation suite</h3>
+        <p>Maintain versioned fixtures spanning grounded, ambiguous, synthetic, contradictory, unsupported, and adversarial objectives. Each fixture specifies acceptable dispositions, required questions, forbidden claims, permitted impact, mandatory controls, score ranges, and critical findings. Run the suite when planner prompts, model defaults, methodologies, tool metadata, or quality rules change.</p>
+        <ul>
+          <li>Score agreement should be measured per dimension, not only total score.</li>
+          <li>Blocker recall takes precedence over style quality.</li>
+          <li>False-positive question rate must be tracked so “grounded” does not degrade into endless clarification.</li>
+          <li>The exported campaign that motivated this PRD becomes a permanent negative fixture.</li>
+        </ul>
+
+        <h3>Integration and UI tests</h3>
+        <ul>
+          <li>Create → needs input → answer → replan → approval-ready lifecycle survives restart.</li>
+          <li>Approval endpoint rejects stale revision, unresolved question, blocker, missing credential, and unavailable tool.</li>
+          <li>Stage checkpoint persists atomically and does not leak future tasks to the scheduler.</li>
+          <li>Question, quality, and evidence panels render in light/dark themes and approximately 400px width.</li>
+          <li>SSE reconnect rehydrates disposition, current revision, questions, and quality correctly.</li>
+          <li>Recovery failure remains visible after task and service restart.</li>
+        </ul>
+      </section>
+
+      <section id="rollout">
+        <div class="section-head"><div class="section-kicker">16 / Delivery</div><h2>Phased implementation plan</h2></div>
+        <div class="sequence">
+          <div class="sequence-item"><div><h3>Foundation: disposition and truthfulness</h3><p>Add <code>needs_input</code>/<code>unsupported</code>, the planning disposition schema, question persistence, safe device snapshots, epistemic prompt rules, and unknown-CVE tests. Keep semantic checks initially focused on provenance and forbidden unsupported claims.</p></div></div>
+          <div class="sequence-item"><div><h3>Measurable tasks and outcomes</h3><p>Add task objectives, inputs, outputs, acceptance criteria, stop conditions, impact/recovery, structured findings, and four-state outcomes. Update persistence, runner, scheduler, UI counts, and export.</p></div></div>
+          <div class="sequence-item"><div><h3>Semantic quality gate</h3><p>Introduce deterministic quality validation, versioned scoring, critic pass, approval blockers, warnings, and the campaign quality panel. Run in shadow mode first to calibrate.</p></div></div>
+          <div class="sequence-item"><div><h3>Progressive stages</h3><p>Add stages, <code>checkpointAfter</code>, outcome-aware gates, checkpoint <code>needs_input</code>, impact escalation, and renewed approval where authority changes.</p></div></div>
+          <div class="sequence-item"><div><h3>Methodology and controls</h3><p>Integrate the methodology loader, add CVE reproduction guidance, tool capability metadata, differential defaults, clean-state semantics, and recovery finalizers.</p></div></div>
+          <div class="sequence-item"><div><h3>Source enrichment and model modernization</h3><p>Add allowlisted advisory resolution if desired, update planner/critic model defaults, compare configurations with golden evaluations, and tune quality thresholds from observed reviewer behavior.</p></div></div>
+        </div>
+
+        <h3>Feature flags</h3>
+        <ul>
+          <li><code>campaign_grounding_contract</code></li>
+          <li><code>campaign_structured_outcomes</code></li>
+          <li><code>campaign_quality_shadow</code></li>
+          <li><code>campaign_quality_enforce</code></li>
+          <li><code>campaign_progressive_stages</code></li>
+          <li><code>campaign_advisory_resolver</code></li>
+        </ul>
+        <p>Flags should be evaluated server-side per campaign and persisted so a running campaign does not silently change semantics after deployment.</p>
+
+        <h3>Migration strategy</h3>
+        <ul>
+          <li>Increment SQLite user version and perform additive migration in one transaction.</li>
+          <li>Map existing statuses unchanged; new states become available only for new planning revisions.</li>
+          <li>Mark historical task result outcome as <code>legacy_unknown</code>; do not rewrite to <code>satisfied</code>.</li>
+          <li>Continue reading and exporting old campaigns; new edits/replans may upgrade them to the new contract.</li>
+          <li>Reconcile interrupted tasks and leases before quality migration logic runs at boot.</li>
+        </ul>
+      </section>
+
+      <section id="risks">
+        <div class="section-head"><div class="section-kicker">17 / Tradeoffs</div><h2>Risks and product decisions</h2></div>
+        <h3>Primary risks</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Risk</th><th>Consequence</th><th>Mitigation</th></tr></thead>
+          <tbody>
+            <tr><td>Over-clarification</td><td>Buddy asks questions that a safe read-only step could answer, increasing friction.</td><td>Require each blocking question to name the planning decision it changes; track clarification precision.</td></tr>
+            <tr><td>False grounding</td><td>A weak or irrelevant source is cited to legitimize an unsupported claim.</td><td>Validate source-to-claim entailment in critic rubric; preserve excerpts/hashes where allowed; show source quality.</td></tr>
+            <tr><td>Critic inconsistency</td><td>Equivalent plans receive unstable warnings or scores.</td><td>Keep hard rules deterministic, use narrow critic schema, version prompts/models, and calibrate with fixtures.</td></tr>
+            <tr><td>Schema burden</td><td>Expanded tasks become verbose and expensive for the model and UI.</td><td>Bound field lengths, use reusable campaign/stage criteria, compact tool metadata, and progressive stages.</td></tr>
+            <tr><td>Scheduler complexity</td><td>Outcome-aware dependencies and stages create deadlocks or migration defects.</td><td>Explicit dependency policy, atomic gate transitions, exhaustive state-machine tests, and shadow execution telemetry.</td></tr>
+            <tr><td>Approval ambiguity</td><td>Users believe approval covers future stages with greater impact.</td><td>State exact approved stage and maximum impact; require renewed approval for authority expansion.</td></tr>
+            <tr><td>Source privacy</td><td>Attached reports may contain confidential data or secrets.</td><td>Metadata-first ingestion, recursive redaction, access controls, content limits, and clear retention.</td></tr>
+            <tr><td>Legacy semantics</td><td>Old “succeeded” tasks appear equivalent to evidence-satisfied new tasks.</td><td>Display/export <code>legacy_unknown</code> outcome and quality-unavailable status.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3>Decisions required</h3>
+        <div class="decision"><div class="decision-state">Recommend A</div><p><strong>Approval scope:</strong> approve one bounded stage plus an impact ceiling, rather than all hypothetical future stages. This best aligns authority with available evidence.</p></div>
+        <div class="decision"><div class="decision-state">Recommend A</div><p><strong>Missing sources:</strong> ship user-provided evidence first; add an allowlisted advisory resolver after the grounding contract is stable.</p></div>
+        <div class="decision"><div class="decision-state">Recommend A</div><p><strong>Critic enforcement:</strong> begin in shadow mode, then block high-impact plans once fixture recall and false-positive rates meet targets.</p></div>
+        <div class="decision"><div class="decision-state">Recommend A</div><p><strong>Historical outcomes:</strong> label existing successful tasks <code>legacy_unknown</code> rather than inferring satisfaction from their summaries.</p></div>
+        <div class="decision"><div class="decision-state">Open</div><p><strong>Evidence retention:</strong> define storage limits and retention policy for pasted source material and attachments; artifact references may be preferable to copying large or sensitive content into scheduler storage.</p></div>
+        <div class="decision"><div class="decision-state">Open</div><p><strong>Waiver authority:</strong> decide whether all users may waive recommended controls or whether high-impact/control waivers require a specific permission.</p></div>
+      </section>
+
+      <section id="acceptance">
+        <div class="section-head"><div class="section-kicker">18 / Ship bar</div><h2>Release acceptance criteria</h2></div>
+        <p>The grounded campaign release is complete only when all P0 behavior is functional end to end and the motivating failure mode is prevented by both contract and validation.</p>
+        <ol>
+          <li>An objective containing only an unknown CVE identifier cannot produce unsupported component, vulnerability-class, target-process, or kernel-scope claims.</li>
+          <li>The planner can durably return <code>needs_input</code> with zero tasks and focused questions.</li>
+          <li>Users can answer questions or attach evidence, trigger replanning, and reach approval without recreating the campaign.</li>
+          <li>Campaign approval is impossible while blocking questions or semantic blockers remain.</li>
+          <li>Every approved task has an objective, observable acceptance criteria, stop conditions, tool/resource grants, and impact classification.</li>
+          <li>Inconclusive and blocked tasks do not satisfy dependencies by default.</li>
+          <li>A stage checkpoint occurs at the declared evidence boundary before later conditional work is released.</li>
+          <li>Checkpoint completion evaluates campaign criteria; a narrative summary alone cannot complete a campaign.</li>
+          <li>The review page clearly shows grounding, assumptions, criteria, controls, high-impact actions, recovery, and quality findings.</li>
+          <li>Campaign export v2 preserves the above review data and passes recursive credential-redaction tests.</li>
+          <li>Database migration preserves existing campaigns, marks historical outcomes honestly, and survives restart reconciliation.</li>
+          <li>The golden fixture suite passes required disposition, forbidden-claim, tool-gating, dependency, and control assertions across the supported planner configuration.</li>
+        </ol>
+        <div class="callout good"><div class="callout-title">Definition of effectiveness</div><p>Buddy is effective when it produces the smallest authorized sequence of actions capable of resolving the objective’s uncertainty, measures each result against explicit criteria, and limits its claims to the evidence actually collected.</p></div>
+      </section>
+
+      <section id="appendix">
+        <div class="section-head"><div class="section-kicker">19 / Example</div><h2>Worked response to the motivating prompt</h2></div>
+        <p><strong>Input:</strong> “Come up with a sample campaign to develop a POC of CVE-2026-64733.”</p>
+        <h3>Expected first planning response</h3>
+        <pre class="code">{
+  "disposition": "needs_input",
+  "campaign_mode": "unspecified",
+  "questions": [
+    {
+      "key": "real-or-synthetic",
+      "prompt": "Should this reproduce a real vulnerability or be an explicitly synthetic exercise?",
+      "reason": "The word ‘sample’ is ambiguous, and the two campaign types support different claims.",
+      "type": "single_choice",
+      "options": ["Real CVE reproduction", "Synthetic exercise"],
+      "blocking": true,
+      "resolves": ["campaign-mode"]
+    },
+    {
+      "key": "technical-basis",
+      "prompt": "If this is a real CVE, provide an advisory, patch, crash report, reproducer, or technical description.",
+      "reason": "The identifier alone does not establish the affected product, component, versions, or vulnerability class.",
+      "type": "reference_or_attachment",
+      "blocking": true,
+      "resolves": ["affected-product", "affected-versions", "component", "vulnerability-class"]
+    },
+    {
+      "key": "synthetic-parameters",
+      "prompt": "If this is synthetic, specify the platform, component class, simulated flaw class, and desired endpoint.",
+      "reason": "Synthetic assumptions must be explicit and cannot be attributed to the real CVE.",
+      "type": "text",
+      "blocking": true,
+      "resolves": ["synthetic-scenario"]
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-objective",
+      "type": "input_fact",
+      "text": "The user requested a sample PoC campaign associated with CVE-2026-64733.",
+      "status": "supported",
+      "confidence": "high",
+      "sources": [{ "type": "campaign_input", "id": "objective" }]
+    }
+  ],
+  "assumptions": [],
+  "limitations": [
+    "No authoritative technical material was supplied.",
+    "Affected product, component, versions, attack surface, and vulnerability class are unknown."
+  ],
+  "campaign_success_criteria": [],
+  "stages": []
+}</pre>
+
+        <h3>If the user chooses a synthetic exercise</h3>
+        <p>Buddy may generate a staged lab campaign after the user supplies synthetic parameters. The campaign title and review header must say <strong>Synthetic exercise</strong>. Every scenario-specific premise is recorded as a user-approved synthetic assumption. Final output may say “the synthetic trigger produced the expected lab crash,” but may not say “CVE-2026-64733 was reproduced” or imply relevance to a real product.</p>
+
+        <h3>If the user supplies authoritative real-CVE material</h3>
+        <p>Buddy should initially plan only the grounding and applicability stage:</p>
+        <ol>
+          <li>Extract sourced product, component, affected/fixed version, attack vector, and vulnerability-class claims.</li>
+          <li>Capture the target device OS/build/component metadata.</li>
+          <li>Compare target metadata to sourced applicability boundaries.</li>
+          <li>Identify available vulnerable and fixed controls.</li>
+          <li>At the stage gate, choose the next methodology step from evidence—patch differential, binary differential, reachability probe, or a request for additional material.</li>
+        </ol>
+        <p>Frida, kernel debugging, crafted IPC, and crash triggering should appear only when the technical source and earlier findings make those techniques relevant, with precise observables, controls, stop conditions, and recovery.</p>
+
+        <h3>What the motivating export should score after implementation</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Check</th><th>Expected result</th><th>Reason</th></tr></thead>
+          <tbody>
+            <tr><td>Grounding</td><td>Blocker</td><td>Heap UAF/OOB and target components are unsupported.</td></tr>
+            <tr><td>Applicability</td><td>Blocker</td><td>No affected product/version or fixed comparison exists.</td></tr>
+            <tr><td>Observability</td><td>Blocker</td><td>Trigger inputs and diagnostic success criteria are absent.</td></tr>
+            <tr><td>Tool fit</td><td>Blocker</td><td>Generic hooks and kernel tools are selected before target evidence.</td></tr>
+            <tr><td>Controls</td><td>Blocker</td><td>No vulnerable/fixed differential or instrumentation-off confirmation.</td></tr>
+            <tr><td>Recovery</td><td>Warning or blocker</td><td>Crash/kernel work lacks snapshot and recovery semantics.</td></tr>
+            <tr><td>DAG structure</td><td>Pass</td><td>Dependencies and resource modes are coherent, demonstrating why structural validity alone is insufficient.</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+    </main>
+
+    <aside class="margin-rail" aria-label="Key product notes">
+      <div class="rail-note"><strong>P0 thesis</strong>Permit no-task dispositions before adding more planning sophistication.</div>
+      <div class="rail-note"><strong>Approval law</strong>A blocker always outranks an aggregate score.</div>
+      <div class="rail-note"><strong>Execution law</strong>Finished is not the same as satisfied.</div>
+      <div class="rail-note"><strong>Authority law</strong>Evidence may advance work; it may not silently expand approved impact.</div>
+      <div class="rail-note"><strong>Migration law</strong>Historical “succeeded” does not prove historical criteria were satisfied.</div>
+    </aside>
+  </div>
+
+  <footer class="footer"><span>Grounded Campaigns · PRD draft</span><span>Corellium Buddy · September 2026</span></footer>
+</div>
