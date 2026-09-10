@@ -1,0 +1,9 @@
+#!/bin/bash
+#
+# Our own source maps only, installed alongside the compiled tree so node picks
+# them up when this package is present. A .js.map embeds the original TypeScript
+# via sourcesContent, so keeping them out of the main package avoids shipping our
+# source to every controller.
+#
+# node_modules is excluded: those maps stay in the main package.
+find build/ \( -name '*.js.map' -o -name '*.ts.map' \) ! -path 'build/node_modules/*' -type f -printf '%h | %p\n' | ./debian/find2install.sh usr/share/corellium/corellium-mcp

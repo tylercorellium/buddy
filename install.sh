@@ -10,11 +10,18 @@ DEST=/usr/share/corellium/buddy
 NGINX_CONF=/etc/nginx/sites-available/frontend.conf
 INDEX_HTML=/usr/share/corellium/frontend/client/index.html
 UNIT=/etc/systemd/system/corellium-buddy.service
+MCP_DEST=/usr/share/corellium/corellium-mcp
+MCP_UNIT=/etc/systemd/system/corellium-mcp.service
+MCP_CONFIG=/var/lib/corellium-buddy/mcp-servers.json
 MARKER="# corellium-buddy"
 SCRIPT_TAG='    <script type="module" src="/buddy/embed.js"></script>'
 
 HOOKS_ONLY=0
-[[ "${1:-}" == "--hooks-only" ]] && HOOKS_ONLY=1
+for arg in "$@"; do
+  case "$arg" in
+    --hooks-only) HOOKS_ONLY=1 ;;
+  esac
+done
 
 log() { echo "[buddy] $*"; }
 
@@ -56,17 +63,45 @@ install_service() {
 
   install -d -o stack -g stack /var/lib/corellium-buddy
   chmod 700 /var/lib/corellium-buddy
-  # Seed an empty MCP server config if none exists (admins edit this file).
-  if [[ ! -f /var/lib/corellium-buddy/mcp-servers.json ]]; then
-    echo '{ "servers": [] }' > /var/lib/corellium-buddy/mcp-servers.json
-    chown stack:stack /var/lib/corellium-buddy/mcp-servers.json
-  fi
+  log "installing Corellium MCP server to $MCP_DEST"
+  [[ -d "$SRC/corellium-mcp" ]] || { log "missing $SRC/corellium-mcp"; return 1; }
+  local MCP_STAGE
+  MCP_STAGE="$(mktemp -d /usr/share/corellium/corellium-mcp.install.XXXXXX)"
+  cp -a "$SRC/corellium-mcp/." "$MCP_STAGE/"
+  rm -rf "$MCP_STAGE/.git" "$MCP_STAGE/node_modules" "$MCP_STAGE/dist" \
+    "$MCP_STAGE/build" "$MCP_STAGE/output" "$MCP_STAGE/coverage"
+  (
+    cd "$MCP_STAGE"
+    # @corellium/sdk is private, so npm uses the root installer account's
+    # registry credentials. Ownership returns to the service account below.
+    NODE_VERSION=22 /usr/share/corellium/nvm/nvm-exec npm ci
+    NODE_VERSION=22 /usr/share/corellium/nvm/nvm-exec npm run build
+  ) || { rm -rf "$MCP_STAGE"; return 1; }
+  chown -R stack:stack "$MCP_STAGE"
+  rm -rf "$MCP_DEST"
+  mv "$MCP_STAGE" "$MCP_DEST"
+
+  cp "$SRC/ensure-mcp-config.mjs" "$DEST/"
+  chown stack:stack "$DEST/ensure-mcp-config.mjs"
+  chmod 700 "$DEST/ensure-mcp-config.mjs"
+  /usr/bin/crlm-node "$DEST/ensure-mcp-config.mjs" "$MCP_CONFIG"
+  chown stack:stack "$MCP_CONFIG"
+  chmod 600 "$MCP_CONFIG"
 
   cp "$SRC/corellium-buddy.service" "$UNIT"
+  cp "$SRC/corellium-mcp.service" "$MCP_UNIT"
   # IPA-repo MCP unit: install but do NOT enable/start — it needs IPA_REPO_API_KEY
   # set first (systemctl edit ipa-repo-mcp). Admin enables it explicitly.
   cp "$SRC/ipa-repo-mcp.service" /etc/systemd/system/ipa-repo-mcp.service 2>/dev/null || true
   systemctl daemon-reload
+  systemctl enable corellium-mcp.service
+  systemctl restart corellium-mcp.service
+  for _ in {1..20}; do
+    if /usr/bin/curl -fsS http://127.0.0.1:3100/health >/dev/null; then break; fi
+    sleep 0.5
+  done
+  /usr/bin/curl -fsS http://127.0.0.1:3100/health >/dev/null
+  log "Corellium MCP status: $(systemctl is-active corellium-mcp.service)"
   systemctl enable corellium-buddy.service
   systemctl restart corellium-buddy.service
   log "service status: $(systemctl is-active corellium-buddy.service)"

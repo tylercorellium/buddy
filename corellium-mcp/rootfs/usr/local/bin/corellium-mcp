@@ -1,0 +1,3 @@
+#!/bin/bash
+export NODE_OPTIONS="--enable-source-maps"
+NODE_ENV=production exec crlm-node /usr/share/corellium/corellium-mcp/src/index.js "$@"

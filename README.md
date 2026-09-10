@@ -43,6 +43,9 @@ nginx  /buddy/  -->  127.0.0.1:8088  (corellium-buddy.service, node 22, user=sta
 | `public/embed.js` | Loader injected into the SPA |
 | `public/index.html`, `app.js`, `app.css` | Chat UI |
 | `corellium-buddy.service` | systemd unit |
+| `corellium-mcp/` | bundled Corellium MCP v2 server source |
+| `corellium-mcp.service` | bundled Corellium MCP systemd unit |
+| `ensure-mcp-config.mjs` | idempotently enables the bundled MCP in Buddy's config |
 | `install.sh` | idempotent on-box installer / repair (runs as root on the appliance) |
 | `install-remote.sh` | local wrapper: stages + ships the source over SSH, runs `install.sh` there |
 | `.nvmrc` | Node version (`22`) the service runs under, via nvm (`install.sh` requires it) |
@@ -100,10 +103,11 @@ ssh corellium 'sudo systemctl disable --now corellium-buddy.service; \
 
 ## Versioning
 
-Each commit stamps a `VERSION` file at the repo root with `<UTC date>+<short sha>`
-(e.g. `2026.06.29+cfdedc2`). The sha is `HEAD` at commit time — the commit the
-build *descends from* — since the new commit's own sha can't exist before it's
-written; with the date that's enough to identify what's deployed.
+Each commit stamps a `VERSION` file at the repo root with
+`<UTC date>+<short sha>` (for example, `2026.06.29+cfdedc2`). The sha is `HEAD`
+at commit time — the commit the build *descends from* — since the new commit's
+own sha cannot exist before it is written. With the date, that is enough to
+identify what is deployed.
 
 `install-remote.sh`/`install.sh` ship `VERSION` to the appliance, and `server.mjs`
 reads it at startup and substitutes it into `index.html` (the `__BUDDY_VERSION__`
@@ -157,32 +161,37 @@ stdio server (`echo`, `ping`) for verifying the host.
 
 ### Bundled Corellium MCP server
 
-The official `corellium-mcp` server is installed at
-`/usr/share/corellium/corellium-mcp` and run in **HTTP mode** by
-`corellium-mcp.service` (port 3100). buddy connects to it per-user:
+The installer vendors the official `corellium-mcp` v2 server at
+`/usr/share/corellium/corellium-mcp`, builds it with Node 22, and enables
+`corellium-mcp.service` in **HTTP mode** on localhost port 3100. It also merges
+this enabled entry into `/var/lib/corellium-buddy/mcp-servers.json` without
+removing other configured servers:
 
 ```jsonc
-// /var/lib/corellium-buddy/mcp-servers.json
 { "name": "corellium", "transport": "http",
   "url": "http://127.0.0.1:3100/mcp", "forwardAuth": true, "enabled": true }
 ```
 
-Build / update it (Node 22 via nvm, since system `node` is v12):
+Buddy defers discovery until an authenticated request, then forwards that
+caller's Corellium token for tool discovery and every tool call.
+
+The service runs `dist/src/index.js --http` and uses
+`MCP_COORDINATOR_URL=http://127.0.0.1:888`, nginx's localhost HTTP listener, for
+token validation and Corellium API routing. Optional overrides belong in
+`/etc/corellium/corellium-mcp.env`.
+
+Health and connection checks:
 
 ```bash
-cd /usr/share/corellium/corellium-mcp
-echo 22 > .nvmrc
-NODE_VERSION=22 /usr/share/corellium/nvm/nvm-exec npm ci
-NODE_VERSION=22 /usr/share/corellium/nvm/nvm-exec npm run build
-sudo systemctl restart corellium-mcp
-curl -s http://127.0.0.1:3100/health   # {"status":"ok",...}
+curl -s http://127.0.0.1:3100/health
+systemctl status corellium-mcp corellium-buddy
+journalctl -u corellium-buddy | grep -E 'deferring corellium|connected corellium'
 ```
 
-Service env (in `corellium-mcp.service`): `MCP_PORT=3100`,
-`CORELLIUM_API_HOST=http://127.0.0.1:3000`,
-`MCP_COORDINATOR_URL=http://127.0.0.1:3000` (the local frontend proxy → coordinator).
-Each `/mcp` request authenticates with the caller's bearer token, validated
-against `…/api/v1/projects`; tools then act as that user.
+A source update is deployed through `./install-remote.sh`; it performs a locked
+`npm ci` and v2 build before restarting Corellium MCP and Buddy. Because v2 pins
+the private `@corellium/sdk` package, the appliance's root npm configuration
+must have access to Corellium's package registry.
 
 ### Bundled disarm MCP server
 

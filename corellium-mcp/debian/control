@@ -1,0 +1,21 @@
+Source: corellium-mcp
+Maintainer: Corellium <support@corellium.com>
+
+Package: corellium-mcp
+Essential: no
+Section: otherosfs
+Architecture: any
+Priority: optional
+Replaces: corellium-combined, corellium-controller
+Depends: ${crlm-node-version}, nginx
+Description: Corellium Model Context Protocol server
+ Exposes the Corellium API as MCP tools so AI agents can manage virtual
+ devices and run MATRIX security assessments.
+
+Package: corellium-mcp-source-maps
+Essential: no
+Section: otherosfs
+Architecture: any
+Priority: optional
+Depends: corellium-mcp (= ${binary:Version})
+Description: Corellium Model Context Protocol server source maps.

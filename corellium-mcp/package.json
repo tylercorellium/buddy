@@ -1,0 +1,70 @@
+{
+  "name": "corellium-mcp",
+  "version": "2.0.0",
+  "description": "Model Context Protocol server for Corellium",
+  "main": "dist/src/index.js",
+  "bin": {
+    "corellium-mcp": "dist/src/index.js"
+  },
+  "files": [
+    "dist/"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/corellium/corellium-mcp.git"
+  },
+  "homepage": "https://github.com/corellium/corellium-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/corellium/corellium-mcp/issues"
+  },
+  "scripts": {
+    "start": "node dist/src/index.js",
+    "start:http": "node dist/src/index.js --http",
+    "dev": "tsx src/index.ts",
+    "dev:http": "tsx src/index.ts --http",
+    "build": "tsc -p tsconfig.build.json",
+    "build:pkg": "./scripts/build.sh",
+    "build:pkg:dev": "./scripts/build.sh development",
+    "build:deb": "./scripts/deb.sh",
+    "clean": "rm -rf dist build",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint src",
+    "lint:fix": "biome check --write src",
+    "format": "biome format --write src",
+    "format:check": "biome format src",
+    "test": "vitest run",
+    "test:ci": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "corellium",
+    "mobile",
+    "device",
+    "testing"
+  ],
+  "author": "Corellium",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.0.6",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.0.8",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "@corellium/sdk": "1.0.0-dev.267",
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/express": "^2.0.0",
+    "@modelcontextprotocol/node": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "express": "^5.2.1",
+    "undici": "^7.28.0",
+    "zod": "^4.2.0"
+  }
+}

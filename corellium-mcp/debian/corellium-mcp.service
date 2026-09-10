@@ -1,0 +1,24 @@
+[Unit]
+Description=Corellium MCP Server
+After=corellium-coordinator.service
+Requires=corellium-coordinator.service
+
+[Service]
+Type=simple
+User=stack
+Environment=NODE_ENV=production
+# Route token validation through nginx rather than straight to coordinator on
+# :1111. Port 888 is nginx's localhost-only plain-HTTP listener, declared in the
+# same server block as the public :443 one, so requests get identical location
+# routing (/api/v1/* -> :3000) without TLS. See frontend.conf in corellium-configuration.
+Environment=MCP_COORDINATOR_URL=http://127.0.0.1:888
+Environment=MCP_PORT=3100
+EnvironmentFile=-/etc/corellium/corellium-mcp.env
+WorkingDirectory=/usr/share/corellium/corellium-mcp
+ExecStart=/usr/local/bin/corellium-mcp --http
+Restart=always
+RestartSec=10
+SyslogIdentifier=corellium-mcp
+
+[Install]
+WantedBy=multi-user.target

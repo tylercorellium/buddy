@@ -9,8 +9,8 @@
 # Dependencies / build output (built on the appliance, not committed)
 node_modules/
 dist/
-corellium-mcp-main/node_modules/
-corellium-mcp-main/dist/
+corellium-mcp/node_modules/
+corellium-mcp/dist/
 
 # Unrelated to buddy (top-level upstream disarm repo only — NOT src/disarm/)
 /disarm/

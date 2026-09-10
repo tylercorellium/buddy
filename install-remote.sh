@@ -26,6 +26,8 @@ log() { echo "[buddy-remote] $*"; }
 FILES=(
   install.sh
   corellium-buddy.service
+  corellium-mcp.service
+  ensure-mcp-config.mjs
   server.mjs
   .nvmrc
   VERSION
@@ -38,6 +40,7 @@ FILES=(
 DIRS=(
   lib
   public
+  corellium-mcp
 )
 # install.sh copies this single binary if present (appliance is aarch64 Linux).
 DISARM_BIN="disarm/binaries/disarm.linux.aarch64"
@@ -67,7 +70,14 @@ log "staging ${#MEMBERS[@]} paths -> $HOST:$REMOTE_STAGE"
 # Recreate a clean staging dir, stream the bundle over, extract, then run the
 # on-box installer in one ssh session.
 ssh "$HOST" "rm -rf '$REMOTE_STAGE' && mkdir -p '$REMOTE_STAGE'"
-tar czf - "${MEMBERS[@]}" | ssh "$HOST" "tar xzf - -C '$REMOTE_STAGE'"
+tar \
+  --exclude='corellium-mcp/.git' \
+  --exclude='corellium-mcp/node_modules' \
+  --exclude='corellium-mcp/dist' \
+  --exclude='corellium-mcp/build' \
+  --exclude='corellium-mcp/output' \
+  --exclude='corellium-mcp/coverage' \
+  -czf - "${MEMBERS[@]}" | ssh "$HOST" "tar xzf - -C '$REMOTE_STAGE'"
 
 log "running install.sh on $HOST ${INSTALL_ARGS[*]:-}"
 ssh -t "$HOST" "cd '$REMOTE_STAGE' && chmod +x install.sh && ./install.sh ${INSTALL_ARGS[*]:-}"

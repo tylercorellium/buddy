@@ -1,0 +1,127 @@
+include:
+  - project: infrastructure/gitlab_shared_ci
+    file:
+      - nodejs_pipeline.yml
+      - security_compliance.yml
+
+# The shared template defaults to the buildtools image, which does not carry a
+# pinned Node. Everything outside the package stage needs Node 22 (see .nvmrc).
+default:
+  image:
+    name: ${CI_REGISTRY}/corellium/ci/docker/nodejs:22
+    pull_policy: [always, if-not-present]
+
+variables:
+  HUSKY: 0
+  DD_SERVICE: 'corellium-mcp'
+  DD_ENV: 'ci'
+
+stages:
+  - setup
+  - test
+  - security
+  - package
+
+# Build the debhelper toolchain image once and reuse it for both package
+# architectures. debian/Dockerfile pins the same nodejs:22 base as .nvmrc.
+build-docker:
+  image: docker:29.4.1
+  tags:
+    - dind
+  stage: setup
+  before_script: []
+  script:
+    - unset DOCKER_HOST
+    - unset DOCKER_TLS_VERIFY
+    - docker login ${CI_REGISTRY} -u ${CI_REGISTRY_USER} -p ${CI_REGISTRY_PASSWORD}
+    - docker build -t ${CI_REGISTRY_IMAGE}/${CI_PROJECT_NAME}-build:${CI_COMMIT_SHA} - < debian/Dockerfile
+    - docker push ${CI_REGISTRY_IMAGE}/${CI_PROJECT_NAME}-build:${CI_COMMIT_SHA}
+
+# `lint` and `test` come from the shared nodejs_pipeline.yml. Both run `npm ci`
+# themselves; `test` invokes `npm run test:ci`.
+#
+# Note: the shared `test` job declares a cobertura coverage report under
+# coverage/. There is no coverage tooling wired up here yet, so that artifact
+# upload logs a "no matching files" warning. The job still passes. See the
+# follow-up note in the MR description.
+
+typecheck:
+  stage: test
+  script:
+    - npm ci
+    - npm run typecheck
+
+# `npm run lint` is `biome lint`, which does not check formatting. This job
+# closes that gap — a quote-style or wrapping drift would otherwise reach master.
+format-check:
+  stage: test
+  script:
+    - npm ci
+    - npm run format:check
+
+# Produces two debs (corellium-mcp, corellium-mcp-source-maps) plus the build
+# tarball that packaging/package-build.sh consumes from the generic registry.
+package:
+  extends: .packaging
+  image:
+    name: ${CI_REGISTRY_IMAGE}/${CI_PROJECT_NAME}-build:${CI_COMMIT_SHA}
+    pull_policy: [always, if-not-present]
+  needs:
+    - job: build-docker
+      artifacts: false
+  allow_failure: false
+  before_script:
+    - npm set registry http://10.10.0.160:4873
+    - npm set -- //git.corellium.co/api/v4/packages/npm/:_authToken=${CI_JOB_TOKEN}
+    - npm set @corellium:registry https://git.corellium.co/api/v4/packages/npm/
+    - sudo chown -R $(id -u) .
+  script:
+    - ./scripts/gitlab-build.sh
+  artifacts:
+    paths:
+      - output/debs/
+
+move_debs_to_apt_repo:
+  image:
+    name: ${CI_REGISTRY_IMAGE}/${CI_PROJECT_NAME}-build:${CI_COMMIT_SHA}
+    pull_policy: [always, if-not-present]
+  stage: package
+  needs:
+    - job: package
+      artifacts: true
+  script: |
+    set -x
+    if [ -z "${DEB_SUPPORTED_CODENAMES}" ]; then
+      echo "DEB_SUPPORTED_CODENAMES is unset — refusing to exit 0 without publishing."
+      echo "Set it as a CI variable on this project or its group (space-separated codenames)."
+      exit 1
+    fi
+    LOWER_COMMIT_BRANCH=$(tr '[:upper:]' '[:lower:]' <<<"${CI_COMMIT_BRANCH:-$CI_COMMIT_REF_NAME}")
+    cd output/debs
+    shopt -s nullglob
+    DEBS=(*.deb)
+    if [ ${#DEBS[@]} -eq 0 ]; then
+      echo "No .deb files in output/debs — nothing to publish."
+      echo "The package job likely exited 200 (artifact already built for this commit)."
+      echo "Run the package job manually to force a rebuild if you need these debs republished."
+      exit 1
+    fi
+    for deb in "${DEBS[@]}"; do
+      unset -v PRIMARY_DEB
+      for codename in ${DEB_SUPPORTED_CODENAMES}; do
+        DEB_DEST="/mnt/apt_repo/staging/global/pool/${codename}-dev/${LOWER_COMMIT_BRANCH}/${CI_PROJECT_NAME}"
+        if [ -f "${DEB_DEST}/${deb}" ]; then
+          echo "Deb already exists for ${deb} at $DEB_DEST, skipping..."
+          continue 2
+        else
+          echo "Adding ${deb} to apt repository ${codename}-dev"
+          mkdir -p "$DEB_DEST"
+          if [ -z "${PRIMARY_DEB}" ]; then
+            cp -n "$deb" "${DEB_DEST}/"
+            PRIMARY_DEB="${DEB_DEST}/$deb"
+          else
+            ln "$PRIMARY_DEB" "${DEB_DEST}/"
+          fi
+        fi
+      done
+    done

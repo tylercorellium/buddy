@@ -1,0 +1,13 @@
+#!/bin/bash
+#
+# Executable .install script: debhelper runs it and uses stdout as the install
+# list. Needed because dh_install has no exclude syntax, and our source maps ship
+# in the corellium-mcp-source-maps package instead of here.
+#
+# Everything under build/ except our own maps. node_modules is emitted as whole
+# top-level directories rather than file-by-file, so third-party maps stay in
+# this package -- they expose no Corellium source, and enumerating ~10k files
+# would make the install list enormous for no benefit.
+find build/ \( ! -name '*.js.map' -a ! -name '*.ts.map' \) ! -path 'build/node_modules/*' -type f -printf '%h | %p\n' | ./debian/find2install.sh usr/share/corellium/corellium-mcp
+find build/node_modules/ -maxdepth 1 -mindepth 1 -printf 'build/node_modules/%P usr/share/corellium/corellium-mcp/node_modules/\n'
+echo "rootfs/* ."

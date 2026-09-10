@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+
+export DH_VERBOSE = 1
+export DH_OPTIONS = -v
+
+NVM_VERSION := $(shell cat .nvmrc)
+
+%:
+	dh $@
+
+node_modules: package.json package-lock.json
+	source /usr/share/corellium/nvm/nvm.sh && nvm exec $(NVM_VERSION) npm ci --arch $(DEB_TARGET_ARCH) --target_arch $(DEB_TARGET_ARCH)
+
+.PHONY: build
+build: node_modules
+	source /usr/share/corellium/nvm/nvm.sh && nvm exec $(NVM_VERSION) npm run build:pkg
+	dh build
+
+clean:
+	source /usr/share/corellium/nvm/nvm.sh && nvm exec $(NVM_VERSION) npm run clean
+	rm -f debian/files
+	dh clean
+
+override_dh_gencontrol:
+	nvm_version=$(shell echo $(NVM_VERSION) | sed 's/\./-/g'); \
+	dh_gencontrol -- -Vcrlm-node-version=nvm-node-$${nvm_version}
+
+# overrides are empty since we do not need to do anything for these steps but are required to be defined to not handle default behavior.
+override_dh_testroot override_dh_installdirs override_dh_auto_install override_dh_installdocs override_dh_installchangelogs override_dh_installexamples override_dh_installman override_dh_installcatalogs override_dh_installcron override_dh_installdebconf override_dh_installemacsen override_dh_installifupdown override_dh_installinfo override_dh_installinit override_dh_installmenu override_dh_installmime override_dh_installmodules override_dh_installlogcheck override_dh_installlogrotate override_dh_installpam override_dh_installppp override_dh_installudev override_dh_installgsettings override_dh_bugfiles override_dh_ucf override_dh_lintian override_dh_gconf override_dh_icons override_dh_perl override_dh_usrlocal override_dh_link override_dh_installwm override_dh_installxfonts override_dh_strip_nondeterminism override_dh_compress override_dh_missing override_dh_strip override_dh_makeshlibs override_dh_shlibdeps override_dh_md5sums override_dh_fixperms:

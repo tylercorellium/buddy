@@ -2,6 +2,15 @@
   "_comment": "Copy to /var/lib/corellium-buddy/mcp-servers.json and edit, then `systemctl restart corellium-buddy`. Buddy connects to each enabled server at startup and offers its tools to Claude as mcp__<name>__<tool>.",
   "servers": [
     {
+      "_comment": "Bundled Corellium MCP: installed and enabled automatically. Buddy forwards each caller's Corellium bearer token for discovery and tool calls.",
+      "name": "corellium",
+      "transport": "http",
+      "url": "http://127.0.0.1:3100/mcp",
+      "headers": {},
+      "forwardAuth": true,
+      "enabled": true
+    },
+    {
       "name": "test",
       "transport": "stdio",
       "command": "/usr/bin/crlm-node",

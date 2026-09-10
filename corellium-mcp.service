@@ -1,22 +1,23 @@
 [Unit]
-Description = Corellium MCP Server (HTTP mode, for buddy)
-After = network.target nginx.service frontend.service
+Description=Corellium MCP Server (HTTP mode, for buddy)
+After=network.target nginx.service frontend.service
+Wants=nginx.service frontend.service
 
 [Service]
-Type = simple
-Restart = always
-RestartSec = 2
-Environment = NODE_ENV=production
-# HTTP transport: each request authenticates with the caller's Corellium
-# bearer token, validated against the local API/coordinator.
-Environment = MCP_PORT=3100
-Environment = CORELLIUM_API_HOST=http://127.0.0.1:3000
-Environment = MCP_COORDINATOR_URL=http://127.0.0.1:3000
-WorkingDirectory = /usr/share/corellium/corellium-mcp
-# crlm-node selects Node 22 from the dir's .nvmrc (avoids system node v12).
-ExecStart = /usr/bin/crlm-node /usr/share/corellium/corellium-mcp/dist/index.js --http
-User = stack
-SyslogIdentifier = corellium-mcp
+Type=simple
+User=stack
+Environment=NODE_ENV=production
+Environment=MCP_PORT=3100
+# Validate tokens through nginx's localhost HTTP listener so requests use the
+# same /api/v1 routing as the public frontend.
+Environment=MCP_COORDINATOR_URL=http://127.0.0.1:888
+EnvironmentFile=-/etc/corellium/corellium-mcp.env
+WorkingDirectory=/usr/share/corellium/corellium-mcp
+# crlm-node selects Node 22 from the package's .nvmrc.
+ExecStart=/usr/bin/crlm-node /usr/share/corellium/corellium-mcp/dist/src/index.js --http
+Restart=always
+RestartSec=10
+SyslogIdentifier=corellium-mcp
 
 [Install]
-WantedBy = multi-user.target
+WantedBy=multi-user.target
