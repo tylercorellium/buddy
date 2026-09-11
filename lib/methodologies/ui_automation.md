@@ -1,28 +1,23 @@
 ---
+key: ui-automation
 name: UI Automation & Exploration
-keywords: [ui, screen, tap, swipe, button, click, navigate, login, flow, gesture, screenshot, interface, view, activity, viewcontroller, accessibility, automation, walkthrough, demo, interact, open, launch]
+version: 1
+keywords: [ui, screen, tap, swipe, button, click, navigate, login, flow, gesture, screenshot, interface, view, accessibility, automation, walkthrough, interact, launch]
+supportedOutcomes: [orientation, reachability, crash_reproducer]
+requiredInputs: []
+stageTemplate: [{"key":"observe","purpose":"Capture and identify the current UI state","maxImpact":"none"},{"key":"navigate","purpose":"Perform a bounded evidence-producing interaction flow","maxImpact":"medium"},{"key":"review","purpose":"Correlate screens logs and outcomes","maxImpact":"none"}]
+qualityRules: [capture current screen evidence before coordinate interactions, require explicit bounded flow steps, do not treat visual similarity alone as functional validation]
+toolPolicyHints: [resolve bundle identity before launch, use exclusive device access for input, collect console evidence after potentially faulting interactions]
 ---
 
-Always capture a screenshot first to ground coordinates — never tap blind.
+Ground every proposed coordinate interaction in a current screenshot. Never plan blind taps or swipes.
 
-## Recommended agent decomposition
+## Planning-only sequence
 
-1. **screen-observer** — `device_screenshot` (scale=2) to capture current state. Report: what is on screen, visible UI elements, any error states.
-2. **app-launcher** — `list_apps` to confirm bundle ID, then `app_action` with action=run. Follow with another `device_screenshot` to confirm launch. Report: launch success, initial screen state.
-3. **flow-navigator** — `device_screenshot` before each interaction, then `device_tap` / `device_swipe` / `device_press_button` / `device_type_text` to advance the flow. Report: each step taken and resulting screen state.
-4. **crash-watcher** — `get_console_log` after each significant interaction to detect crashes or assertion failures. Report: any anomalies.
+1. Capture the current screen and identify visible controls, state, and error conditions.
+2. Resolve the intended application identity before proposing launch or navigation.
+3. Define a bounded flow with a screenshot before each coordinate-dependent interaction.
+4. Declare exclusive device access for UI input and include explicit stop conditions for unexpected state, freezes, or destructive dialogs.
+5. Correlate resulting screen state with console or structured evidence where the requested outcome requires more than visual confirmation.
 
-## Tool priorities
-
-- Always call `device_screenshot` before any `device_tap` or `device_swipe` — coordinates must be calculated from the current screen.
-- `device_tap` and `device_swipe` require NATIVE pixel coordinates — multiply image pixel coords by the scale factor reported in the screenshot.
-- `list_apps` once at the start to resolve bundle IDs; don't repeat.
-- `get_console_log` is cheap — call it after flows that might crash.
-- Avoid Frida tools unless instrumenting a specific UI-triggered code path.
-
-## Key questions to answer
-
-- Does the app launch cleanly and reach the expected initial screen?
-- Are there input validation issues (crash on long input, special characters)?
-- Does the UI flow match expected behavior end-to-end?
-- Are there UI-triggered crashes or freezes?
+Do not execute tools or claim observations during planning. Ask for missing application identity, expected flow, credentials handling boundaries, or success evidence before making the graph executable.

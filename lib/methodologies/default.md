@@ -1,24 +1,24 @@
 ---
+key: general-investigation
 name: General Investigation
+version: 1
+default: true
 keywords: []
+supportedOutcomes: [orientation, applicability, reachability, crash_reproducer, root_cause, exploitability_assessment]
+requiredInputs: []
+stageTemplate: [{"key":"orientation","purpose":"Establish the minimum grounded target context","maxImpact":"none"},{"key":"investigation","purpose":"Collect evidence for the requested outcome","maxImpact":"low"},{"key":"review","purpose":"Evaluate criteria and package supported findings","maxImpact":"none"}]
+qualityRules: [unsupported concrete claims require questions or limitations, prefer measurable evidence over narrative confidence]
+toolPolicyHints: [start with the least invasive evidence producer, declare every resource and recovery requirement, add impact only when prior evidence justifies it]
 ---
 
-No specific methodology matched. Apply general best practices.
+No specialized methodology is grounded. Use a conservative general investigation sequence.
 
-## Recommended approach
+## Planning-only approach
 
-1. Start with cheap, read-only tools to orient yourself: `get_instance_info`, `get_console_log`, `list_apps`.
-2. Decompose the objective into independent sub-tasks and spawn agents in parallel.
-3. Use `frida_ps` to enumerate running processes before attaching.
-4. Prefer `frida_attach` + `write_frida_script` for dynamic analysis over UI interaction.
-5. Use `device_screenshot` only when you need to confirm or interact with a visual state.
-6. Save long-form output (scripts, reports, dumps) with `create_artifact`.
-7. After gathering initial findings, spawn targeted follow-up agents for any gaps.
+1. Identify what evidence is already persisted and what uncertainty blocks a defensible plan.
+2. Ask focused questions when product, component, version, interface, authorization, or expected evidence is missing.
+3. Prefer read-only orientation and metadata tasks before instrumentation, UI mutation, debugging, or triggering behavior.
+4. Give every task measurable acceptance criteria, explicit stop conditions, minimal tool grants, and truthful evidence limits.
+5. Introduce later stages only when earlier evidence provides a grounded reason and an appropriate impact/recovery declaration.
 
-## Tool selection heuristics
-
-- Binary / dynamic analysis → `frida_ps`, `frida_attach`, `write_frida_script`, `read_file`
-- Crypto / key material → `read_file`, `write_frida_script` (API hooks), `get_console_log`
-- Network traffic → `write_frida_script` (socket hooks), `read_file` (manifests/plists)
-- UI / visual state → `device_screenshot`, `device_tap`, `device_swipe`, `list_apps`
-- System state → `get_instance_info`, `get_console_log`, `get_system_prop`
+Do not execute tools or claim observations during planning.

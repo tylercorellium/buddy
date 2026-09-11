@@ -89,15 +89,83 @@
 
       <section id="campaign-modal" class="overlay hidden">
         <div class="card campaign-modal-card">
-          <h2>create campaign plan</h2>
+          <h2 id="campaign-modal-title">create campaign plan</h2>
           <label>Campaign objective
-            <textarea id="campaign-objective" rows="4" placeholder="Describe the outcome Buddy should achieve. The orchestrator will create a reviewable task graph without executing it."></textarea>
+            <textarea id="campaign-objective" rows="4" placeholder="Describe the outcome Buddy should achieve. Buddy may propose a graph or ask for the evidence needed to plan one."></textarea>
           </label>
+          <div class="campaign-fields-row">
+            <label>Desired result
+              <select id="campaign-target-outcome">
+                <option value="">Let Buddy determine</option>
+                <option value="orientation">Orientation</option>
+                <option value="applicability">Applicability</option>
+                <option value="reachability">Reachability</option>
+                <option value="crash_reproducer">Crash reproducer</option>
+                <option value="root_cause">Root cause</option>
+                <option value="exploitability_assessment">Exploitability assessment</option>
+              </select>
+            </label>
+            <label>Campaign type
+              <select id="campaign-mode">
+                <option value="unspecified">Let Buddy determine</option>
+                <option value="real">Real target</option>
+                <option value="synthetic">Synthetic exercise</option>
+              </select>
+            </label>
+            <label>Methodology
+              <select id="campaign-methodology">
+                <option value="">Automatic grounded selection</option>
+                <option value="general-investigation">General Investigation</option>
+                <option value="cve-reproduction">CVE Reproduction</option>
+                <option value="crypto-analysis">Crypto Analysis</option>
+                <option value="kernel-debugging">Kernel Debugging &amp; Security Research</option>
+                <option value="network-analysis">Network Analysis</option>
+                <option value="reverse-engineering">Reverse Engineering &amp; Fuzzing</option>
+                <option value="ui-automation">UI Automation &amp; Exploration</option>
+              </select>
+            </label>
+          </div>
+          <details id="campaign-research" class="campaign-research">
+            <summary>+ add research material</summary>
+            <div class="campaign-research-fields">
+              <label>References <span class="opt">one URL or identifier per line</span>
+                <textarea id="campaign-references" rows="2" placeholder="https://example.com/advisory"></textarea>
+              </label>
+              <label class="campaign-source-resolution"><input id="campaign-resolve-references" type="checkbox" /> Resolve allowlisted HTTPS references server-side</label>
+              <p class="hint">Optional. User-supplied references remain available if resolution is blocked or fails.</p>
+              <label>Technical source material
+                <textarea id="campaign-source-material" rows="4" placeholder="Paste the relevant advisory, patch notes, or technical description."></textarea>
+              </label>
+              <div class="campaign-fields-row">
+                <label>Affected versions<input id="campaign-affected-versions" type="text" placeholder="known affected range" /></label>
+                <label>Fixed versions<input id="campaign-fixed-versions" type="text" placeholder="known fixed build" /></label>
+              </div>
+              <label>Known component<input id="campaign-known-component" type="text" placeholder="package, process, module, or interface" /></label>
+              <label>Existing evidence
+                <textarea id="campaign-existing-evidence" rows="3" placeholder="Crash signature, trigger, prior observation, or artifact reference."></textarea>
+              </label>
+              <label>Scope constraints
+                <textarea id="campaign-scope-constraints" rows="2" placeholder="What Buddy may inspect or change, and what is out of scope."></textarea>
+              </label>
+              <label>Disruption allowance
+                <select id="campaign-disruption-allowance">
+                  <option value="">Not specified</option>
+                  <option value="read-only work only">Read-only only</option>
+                  <option value="instrumentation allowed; no mutation or crashes">Instrumentation allowed</option>
+                  <option value="device or application mutation allowed; no intentional crashes">Mutation allowed</option>
+                  <option value="controlled crashes allowed">Controlled crashes allowed</option>
+                </select>
+              </label>
+              <label>Recovery expectations
+                <textarea id="campaign-recovery-expectations" rows="2" placeholder="Snapshot, reset, cleanup, or rollback requirements."></textarea>
+              </label>
+            </div>
+          </details>
           <label>Dedicated Corellium API token <span class="opt">used only after approval</span>
             <input id="campaign-token" type="password" placeholder="long-lived API token" autocomplete="off" />
           </label>
           <p id="campaign-token-state" class="hint">Required for detached campaign execution. Browser session tokens are never saved.</p>
-          <div class="row">
+          <div class="row campaign-modal-actions">
             <button id="campaign-create">Create plan</button>
             <button id="campaign-modal-cancel" class="btn-secondary">Cancel</button>
             <span id="campaign-modal-note"></span>
@@ -115,10 +183,58 @@
             <input id="task-title" type="text" placeholder="Inspect running processes" autocomplete="off" />
           </label>
           <label>Instructions
-            <textarea id="task-instructions" rows="5" placeholder="Give the sub-agent precise scope and expected output."></textarea>
+            <textarea id="task-instructions" rows="4" placeholder="Give Buddy precise execution guidance."></textarea>
           </label>
-          <label>Dependencies <span class="opt">comma-separated task keys</span>
-            <input id="task-dependencies" type="text" placeholder="baseline, app-inventory" autocomplete="off" />
+          <label>Context <span class="opt">evidence, constraints, and assumptions this task may use</span>
+            <textarea id="task-context" rows="3" placeholder="State only the context this task needs to execute and interpret its result."></textarea>
+          </label>
+          <label>Objective
+            <textarea id="task-objective" rows="2" placeholder="State the single outcome this task must achieve."></textarea>
+          </label>
+          <div class="task-fields-row">
+            <label>Objective type
+              <select id="task-objective-type">
+                <option value="investigation">Investigation</option>
+                <option value="validation">Validation</option>
+                <option value="artifact_production">Artifact production</option>
+                <option value="remediation">Remediation</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>Campaign stage
+              <select id="task-stage"></select>
+            </label>
+          </div>
+          <div class="task-fields-row">
+            <label>Inputs <span class="opt">one per line</span><textarea id="task-inputs" rows="3"></textarea></label>
+            <label>Expected outputs <span class="opt">one per line</span><textarea id="task-outputs" rows="3"></textarea></label>
+          </div>
+          <label>Acceptance criteria <span class="opt">id | description | measurement | evidence types | required/optional</span>
+            <textarea id="task-criteria" rows="4" placeholder="target-found | Target is identified | persisted identifier is present | task_result, artifact | required"></textarea>
+          </label>
+          <label>Stop conditions <span class="opt">id | condition | action</span>
+            <textarea id="task-stop-conditions" rows="3" placeholder="budget | Tool-call budget is reached | stop and report limitation"></textarea>
+          </label>
+          <div class="task-fields-row">
+            <label>Impact<select id="task-impact"><option value="none">None</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="destructive">Destructive</option></select></label>
+            <label>Impact rationale<input id="task-impact-rationale" type="text" autocomplete="off" /></label>
+          </div>
+          <label>Recovery strategy<textarea id="task-recovery" rows="2" placeholder="How the task returns the target to a known state."></textarea></label>
+          <label>Known-state prerequisites <span class="opt">id | snapshot/device_state/app_state/debugger_detached/log_baseline/other | description | required/optional</span>
+            <textarea id="task-recovery-prerequisites" rows="3" placeholder="snapshot | snapshot | Known snapshot exists | required"></textarea>
+          </label>
+          <label>Recovery steps <span class="opt">one per line</span><textarea id="task-recovery-steps" rows="3"></textarea></label>
+          <label>Always-run cleanup finalizers <span class="opt">id | tool | JSON input | description | mandatory/optional</span>
+            <textarea id="task-recovery-finalizers" rows="3" placeholder='restore | restore_snapshot | {"snapshotId":"known-good"} | Restore known snapshot | mandatory'></textarea>
+          </label>
+          <label class="task-check"><input id="task-irreversible" type="checkbox" /> Accept irreversibility when recovery is unavailable</label>
+          <label>Irreversibility rationale<input id="task-irreversible-rationale" type="text" autocomplete="off" /></label>
+          <div class="task-fields-row">
+            <label>Retained evidence <span class="opt">comma-separated types</span><input id="task-retention" type="text" placeholder="artifact, task_result" autocomplete="off" /></label>
+            <label>Retention rationale<input id="task-retention-rationale" type="text" autocomplete="off" /></label>
+          </div>
+          <label>Dependencies <span class="opt">task | accepted outcomes | required criteria | required evidence types</span>
+            <textarea id="task-dependencies" rows="3" placeholder="baseline | satisfied | target-found | task_result, artifact"></textarea>
           </label>
           <label>Allowed tools <span class="opt">comma-separated names</span>
             <input id="task-tools" type="text" placeholder="list_apps, get_console_log" autocomplete="off" />
@@ -129,6 +245,11 @@
           <div class="task-fields-row">
             <label>Priority<input id="task-priority" type="number" value="0" /></label>
             <label>Max attempts<input id="task-max-attempts" type="number" min="1" max="10" value="2" /></label>
+          </div>
+          <div class="task-fields-row task-budget-fields">
+            <label>Max tool calls<input id="task-budget-calls" type="number" min="1" placeholder="unbounded" /></label>
+            <label>Max duration seconds<input id="task-budget-duration" type="number" min="1" placeholder="unbounded" /></label>
+            <label>Max artifacts<input id="task-budget-artifacts" type="number" min="0" placeholder="unbounded" /></label>
           </div>
           <div class="row">
             <button id="task-save">Save task</button>
@@ -150,7 +271,7 @@
           </label>
           <p class="hint">Leave blank for the default Anthropic API. Set this to route requests
             through a company gateway/proxy.</p>
-          <label>Model
+          <label>Chat and task model
             <select id="model">
               <option value="claude-sonnet-4-6">claude-sonnet-4-6 (fast)</option>
               <option value="claude-opus-4-8">claude-opus-4-8 (smartest)</option>
@@ -158,11 +279,38 @@
               <option value="tyler-sonnet-4-6">tyler-sonnet-4-6</option>
             </select>
           </label>
+          <label>Campaign planner model
+            <select id="planner-model">
+              <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
+              <option value="claude-opus-4-8">claude-opus-4-8</option>
+              <option value="claude-haiku-4-5-20251001">claude-haiku-4-5</option>
+              <option value="tyler-sonnet-4-6">tyler-sonnet-4-6</option>
+            </select>
+          </label>
+          <label>Campaign critic model
+            <select id="critic-model">
+              <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
+              <option value="claude-opus-4-8">claude-opus-4-8</option>
+              <option value="claude-haiku-4-5-20251001">claude-haiku-4-5</option>
+              <option value="tyler-sonnet-4-6">tyler-sonnet-4-6</option>
+            </select>
+          </label>
+          <label>Critic outage policy
+            <select id="critic-failure-policy">
+              <option value="fail_closed">Block approval until critic succeeds</option>
+              <option value="deterministic_only">Allow deterministic-only review</option>
+            </select>
+          </label>
           <label>Max tool rounds <span class="opt">(per message)</span>
             <input id="max-rounds" type="number" min="1" max="50" step="1" placeholder="12" />
           </label>
           <p class="hint">How many tool-use round-trips buddy may take to answer one
             message before pausing. Higher lets it do more in a single turn; default 12.</p>
+          <label class="toggle-row">
+            <input id="campaign-telemetry-enabled" type="checkbox" />
+            <span>Local campaign quality telemetry</span>
+          </label>
+          <p class="hint">Opt in to bounded categorical aggregates for grounded-campaign tuning. Raw objectives, evidence, answers, findings, identifiers, URLs, artifacts, and tool data are never collected or sent off this appliance.</p>
           <label>Buddy
             <select id="buddy">
               <option value="glitchcat">Glitch Cat 🐱</option>

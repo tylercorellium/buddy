@@ -18,6 +18,7 @@ corellium-mcp/dist/
 # scratch
 _research/
 _patch_dbg.py
+/mcp.zip
 
 # editor swap files
 *.swp

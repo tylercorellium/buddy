@@ -1,27 +1,23 @@
 ---
+key: reverse-engineering
 name: Reverse Engineering & Fuzzing
-keywords: [fuzzing, harness, fuzz, afl, libfuzzer, binary, disassembly, disassemble, reverse, elf, macho, dylib, so, stripped, symbols, decompile, decompiler, objdump, arm64, x86, syscall, function, hook, trace, instrument]
+version: 1
+keywords: [fuzzing, harness, fuzz, afl, libfuzzer, binary, disassembly, disassemble, reverse, elf, macho, dylib, stripped, symbols, decompile, objdump, arm64, x86, syscall, function, hook, trace, instrument]
+supportedOutcomes: [orientation, applicability, reachability, crash_reproducer, root_cause, exploitability_assessment]
+requiredInputs: []
+stageTemplate: [{"key":"inventory","purpose":"Establish binary identity architecture and provenance","maxImpact":"none"},{"key":"static-analysis","purpose":"Map structure symbols imports and candidate entry points","maxImpact":"low"},{"key":"dynamic-analysis","purpose":"Observe grounded call paths with bounded instrumentation","maxImpact":"medium"},{"key":"harness","purpose":"Construct a controlled reproducible input path","maxImpact":"high"},{"key":"review","purpose":"Package evidence controls and limitations","maxImpact":"none"}]
+qualityRules: [establish binary identity before drawing conclusions, require a grounded input path before harness or fuzzing work, a crash alone does not establish exploitability]
+toolPolicyHints: [prefer static metadata before attachment, scope instrumentation to named functions or interfaces, require budgets recovery and evidence retention for fault-inducing work]
 ---
 
-Prioritise understanding binary structure before attempting any dynamic analysis.
+Prioritize binary identity and structure before proposing dynamic analysis or fuzzing.
 
-## Recommended agent decomposition
+## Planning-only sequence
 
-1. **binary-inspector** — `read_file` the target binary path, `frida_ps` to confirm the process is live. Report: file size, magic bytes, architecture, linked libraries if readable.
-2. **symbol-tracer** — `frida_attach` to the target process, `write_frida_script` with an `Interceptor.attach` hook on the function(s) of interest. Report: observed argument types, return values, call frequency.
-3. **crash-log-reviewer** — `get_console_log` to capture any panics or assertion failures. Report: faulting address, register state, backtrace if present.
-4. **harness-writer** — using findings from agents 1–3, `write_frida_script` (or `create_artifact` for a standalone C harness) that reproduces the target call with mutated inputs. Report: script path and how to trigger it.
+1. Establish the exact binary, architecture, build identity, provenance, and authorization scope.
+2. Map imports, exports, parsers, IPC surfaces, and candidate input paths using the least invasive evidence source.
+3. Propose dynamic instrumentation only when a concrete process and relevant call path are grounded.
+4. Define a bounded harness or mutation strategy with stable inputs, budgets, stop conditions, and crash evidence requirements.
+5. Separate reproducible faults, root-cause evidence, and exploitability hypotheses; do not collapse them into one claim.
 
-## Tool priorities
-
-- Prefer `frida_ps` → `frida_attach` → `write_frida_script` over screenshot-based inspection.
-- Use `read_file` for binaries at known paths (e.g. `/usr/lib/`, `/data/app/`).
-- `get_console_log` is cheap — call it after any crash-inducing action.
-- Avoid `device_screenshot` unless you need to confirm a UI crash state.
-- Save large disassembly or harness code with `create_artifact` instead of pasting into chat.
-
-## Key questions to answer
-
-- What is the attack surface? (exported symbols, IPC endpoints, file parsers)
-- Are there existing crash logs or sanitizer output?
-- Which input paths reach the target function?
+Do not execute tools or claim observations during planning. Ask for missing binary identity, input corpus, interface, build comparison, or expected evidence.

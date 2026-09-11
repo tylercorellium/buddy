@@ -155,6 +155,10 @@ const els = {
   apiKey: $("#api-key"),
   baseUrl: $("#base-url"),
   model: $("#model"),
+  plannerModel: $("#planner-model"),
+  criticModel: $("#critic-model"),
+  criticFailurePolicy: $("#critic-failure-policy"),
+  campaignTelemetryEnabled: $("#campaign-telemetry-enabled"),
   maxRounds: $("#max-rounds"),
   buddy: $("#buddy"),
   save: $("#save-settings"),
@@ -191,7 +195,22 @@ const els = {
   campaignListBody: $("#campaign-list-body"),
   campaignNewBtn: $("#campaign-new-btn"),
   campaignModal: $("#campaign-modal"),
+  campaignModalTitle: $("#campaign-modal-title"),
   campaignObjective: $("#campaign-objective"),
+  campaignTargetOutcome: $("#campaign-target-outcome"),
+  campaignMode: $("#campaign-mode"),
+  campaignMethodology: $("#campaign-methodology"),
+  campaignResearch: $("#campaign-research"),
+  campaignReferences: $("#campaign-references"),
+  campaignResolveReferences: $("#campaign-resolve-references"),
+  campaignSourceMaterial: $("#campaign-source-material"),
+  campaignAffectedVersions: $("#campaign-affected-versions"),
+  campaignFixedVersions: $("#campaign-fixed-versions"),
+  campaignKnownComponent: $("#campaign-known-component"),
+  campaignExistingEvidence: $("#campaign-existing-evidence"),
+  campaignScopeConstraints: $("#campaign-scope-constraints"),
+  campaignDisruptionAllowance: $("#campaign-disruption-allowance"),
+  campaignRecoveryExpectations: $("#campaign-recovery-expectations"),
   campaignToken: $("#campaign-token"),
   campaignTokenState: $("#campaign-token-state"),
   campaignCreateBtn: $("#campaign-create"),
@@ -202,11 +221,32 @@ const els = {
   taskKey: $("#task-key"),
   taskTitle: $("#task-title"),
   taskInstructions: $("#task-instructions"),
+  taskContext: $("#task-context"),
+  taskObjective: $("#task-objective"),
+  taskObjectiveType: $("#task-objective-type"),
+  taskStage: $("#task-stage"),
+  taskInputs: $("#task-inputs"),
+  taskOutputs: $("#task-outputs"),
+  taskCriteria: $("#task-criteria"),
+  taskStopConditions: $("#task-stop-conditions"),
+  taskImpact: $("#task-impact"),
+  taskImpactRationale: $("#task-impact-rationale"),
+  taskRecovery: $("#task-recovery"),
+  taskRecoveryPrerequisites: $("#task-recovery-prerequisites"),
+  taskRecoverySteps: $("#task-recovery-steps"),
+  taskRecoveryFinalizers: $("#task-recovery-finalizers"),
+  taskIrreversible: $("#task-irreversible"),
+  taskIrreversibleRationale: $("#task-irreversible-rationale"),
+  taskRetention: $("#task-retention"),
+  taskRetentionRationale: $("#task-retention-rationale"),
   taskDependencies: $("#task-dependencies"),
   taskTools: $("#task-tools"),
   taskResources: $("#task-resources"),
   taskPriority: $("#task-priority"),
   taskMaxAttempts: $("#task-max-attempts"),
+  taskBudgetCalls: $("#task-budget-calls"),
+  taskBudgetDuration: $("#task-budget-duration"),
+  taskBudgetArtifacts: $("#task-budget-artifacts"),
   taskSaveBtn: $("#task-save"),
   taskModalCancelBtn: $("#task-modal-cancel"),
   taskModalNote: $("#task-modal-note"),
@@ -390,6 +430,10 @@ async function loadKeyState() {
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || "failed");
     if (data.model) els.model.value = data.model;
+    if (data.plannerModel) els.plannerModel.value = data.plannerModel;
+    if (data.criticModel) els.criticModel.value = data.criticModel;
+    if (data.criticFailurePolicy) els.criticFailurePolicy.value = data.criticFailurePolicy;
+    els.campaignTelemetryEnabled.checked = data.campaignTelemetryEnabled === true;
     if (data.baseUrl !== undefined) els.baseUrl.value = data.baseUrl;
     if (data.maxRounds) els.maxRounds.value = data.maxRounds;
     if (data.mascot) {
@@ -413,6 +457,10 @@ async function saveSettings() {
   const body = {
     instanceId,
     model: els.model.value,
+    plannerModel: els.plannerModel.value,
+    criticModel: els.criticModel.value,
+    criticFailurePolicy: els.criticFailurePolicy.value,
+    campaignTelemetryEnabled: els.campaignTelemetryEnabled.checked,
     mascot: els.buddy.value,
     // Always send (trimmed) so clearing the field removes the override.
     baseUrl: els.baseUrl.value.trim(),
@@ -854,8 +902,10 @@ let viewingCampaignId = null;
 let campaignStreamAbort = null;
 let campaignRefreshTimer = null;
 let editingTaskId = null;
+let editingCampaignId = null;
+let campaignActionError = "";
 
-const REVIEW_STATUSES = new Set(["awaiting_approval"]);
+const INTAKE_EDIT_STATUSES = new Set(["awaiting_approval", "needs_input", "unsupported"]);
 const TERMINAL_CAMPAIGN_STATUSES = new Set(["completed", "failed", "rejected", "cancelled"]);
 const TASK_TERMINAL = new Set(["succeeded", "failed", "rejected", "cancelled"]);
 
@@ -906,19 +956,382 @@ function taskResult(task) {
 
 function campaignCounts(campaign) {
   const tasks = campaignTasks(campaign);
-  const counts = { ready: 0, running: 0, blocked: 0, succeeded: 0, failed: 0, pending: 0 };
+  const counts = {
+    ready: 0, running: 0, blocked: 0, pending: 0, finished: 0,
+    satisfied: 0, inconclusive: 0, outcomeBlocked: 0, outcomeFailed: 0,
+    legacyUnknown: 0, executionFailed: 0,
+  };
   for (const task of tasks) {
     if (task.status === "running") counts.running++;
-    else if (task.status === "succeeded") counts.succeeded++;
-    else if (task.status === "failed") counts.failed++;
+    else if (task.status === "succeeded") counts.finished++;
+    else if (task.status === "failed") counts.executionFailed++;
     else if (task.status === "ready") counts.ready++;
     else if (["pending", "draft"].includes(task.status)) {
       counts.pending++;
       if (task.blockedReason || taskDependencies(task).length) counts.blocked++;
       else counts.ready++;
     }
+    const outcome = taskResult(task)?.outcome;
+    if (outcome === "satisfied") counts.satisfied++;
+    else if (outcome === "inconclusive") counts.inconclusive++;
+    else if (outcome === "blocked") counts.outcomeBlocked++;
+    else if (outcome === "failed") counts.outcomeFailed++;
+    else if (outcome === "legacy_unknown") counts.legacyUnknown++;
   }
   return { ...counts, total: tasks.length };
+}
+
+function campaignModeLabel(mode) {
+  return ({ real: "real target", synthetic: "synthetic exercise", unspecified: "mode undecided" })[mode] || "mode undecided";
+}
+
+function targetOutcomeLabel(outcome) {
+  return outcome ? String(outcome).replaceAll("_", " ") : "outcome undecided";
+}
+
+function isReadyReview(campaign) {
+  return campaign.status === "awaiting_approval" && campaign.disposition === "ready";
+}
+
+function campaignReview(campaign) {
+  return campaign.approvalReview || {
+    canApprove: isReadyReview(campaign),
+    blockingReasons: [],
+    credentialReadiness: {},
+    currentStage: null,
+    impactCeiling: "destructive",
+    releasableTaskKeys: campaignTasks(campaign).map((task) => task.key || task.taskKey),
+    maximumPlannedImpact: "unknown",
+    elevatedTasks: [],
+  };
+}
+
+function setCampaignActionError(message = "") {
+  campaignActionError = message;
+  const element = els.campaignBody.querySelector(".campaign-action-error");
+  if (element) {
+    element.textContent = message ? `⚠ ${message}` : "";
+    element.hidden = !message;
+    if (message) element.focus();
+  }
+}
+
+function questionAnswerControl(question, value) {
+  let control;
+  if (["single_choice", "yes_no"].includes(question.type)) {
+    control = document.createElement("select");
+    const options = question.type === "yes_no" ? ["", "Yes", "No"] : ["", ...(question.options || [])];
+    for (const option of options) {
+      const element = document.createElement("option");
+      element.value = question.type === "yes_no" ? ({ Yes: "true", No: "false" }[option] || "") : option;
+      element.textContent = option || "Select an answer";
+      control.appendChild(element);
+    }
+    if (value !== undefined) control.value = question.type === "yes_no" ? String(value) : String(value);
+  } else if (question.type === "multiple_choice") {
+    control = document.createElement("div");
+    control.className = "campaign-answer-choices";
+    for (const option of question.options || []) {
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = option;
+      checkbox.checked = Array.isArray(value) && value.includes(option);
+      label.append(checkbox, document.createTextNode(option));
+      control.appendChild(label);
+    }
+  } else {
+    control = document.createElement("textarea");
+    control.rows = 2;
+    control.placeholder = question.type === "reference_or_attachment" ? "Provide a reference or artifact identifier" : "Enter your answer";
+    control.value = typeof value === "string" ? value : "";
+  }
+  control.classList.add("campaign-answer-control");
+  return control;
+}
+
+function questionAnswerValue(control, question) {
+  if (question.type === "multiple_choice") return [...control.querySelectorAll("input:checked")].map((input) => input.value);
+  if (question.type === "yes_no") return control.value === "true" ? true : control.value === "false" ? false : null;
+  return control.value.trim();
+}
+
+function renderPlanningDisposition(campaign) {
+  const questions = Array.isArray(campaign.questions) ? campaign.questions : [];
+  const claims = Array.isArray(campaign.claims) ? campaign.claims : [];
+  const limitations = Array.isArray(campaign.limitations) ? campaign.limitations : [];
+  const assumptions = Array.isArray(campaign.assumptions) ? campaign.assumptions : [];
+  const isDisposition = ["needs_input", "unsupported"].includes(campaign.status);
+  if (!isDisposition && !claims.length && !limitations.length && !assumptions.length) return;
+  const section = document.createElement("section");
+  section.className = `campaign-disposition ${campaign.status}${isDisposition ? "" : " grounding"}`;
+  const heading = campaign.status === "needs_input" ? "more information needed" : campaign.status === "unsupported" ? "campaign unsupported" : "evidence basis";
+  const introduction = campaign.status === "needs_input"
+    ? "Buddy is waiting for research material or a decision before it can propose a defensible task graph."
+    : campaign.status === "unsupported"
+      ? (campaign.unsupportedReason || "Buddy could not find a valid path under the current evidence, capabilities, and scope.")
+      : "Review the claims and their persisted sources before approving or interpreting this campaign.";
+  section.innerHTML = `<div class="campaign-section-head">${heading}</div><div class="campaign-disposition-body"><p>${escapeHtml(introduction)}</p></div>`;
+  const body = section.querySelector(".campaign-disposition-body");
+  if (isDisposition && questions.length) {
+    const list = document.createElement("div");
+    list.className = "campaign-question-list";
+    for (const question of questions) {
+      const item = document.createElement("div");
+      item.className = `campaign-question${question.blocking === false ? " optional" : ""}`;
+      const options = Array.isArray(question.options) && question.options.length
+        ? `<div class="campaign-question-options">${question.options.map((option) => `<span>${escapeHtml(option)}</span>`).join("")}</div>`
+        : "";
+      const activeAnswer = (campaign.answers || []).filter((answer) => answer.questionKey === question.key && answer.active).at(-1);
+      item.innerHTML = `<div class="campaign-question-label">${question.blocking === false ? "optional" : "blocking"}</div><strong>${escapeHtml(question.prompt || question.key || "Question")}</strong>${question.reason ? `<p>${escapeHtml(question.reason)}</p>` : ""}${options}`;
+      const input = questionAnswerControl(question, activeAnswer?.value);
+      const controlId = `campaign-answer-${campaign.id}-${question.key}`.replace(/[^a-z0-9_-]/gi, "-");
+      if (["SELECT", "TEXTAREA"].includes(input.tagName)) {
+        input.id = controlId;
+        item.querySelector("strong")?.setAttribute("id", `${controlId}-label`);
+        input.setAttribute("aria-labelledby", `${controlId}-label`);
+      } else {
+        input.setAttribute("role", "group");
+        item.querySelector("strong")?.setAttribute("id", `${controlId}-label`);
+        input.setAttribute("aria-labelledby", `${controlId}-label`);
+      }
+      const error = document.createElement("div");
+      error.className = "campaign-answer-error";
+      error.hidden = true;
+      item.append(input, error);
+      input.dataset.questionKey = question.key;
+      list.appendChild(item);
+    }
+    body.appendChild(list);
+    if (campaign.status === "needs_input") {
+      const submit = actionButton("submit answers & replan", "campaign-action primary", () => submitCampaignAnswers(campaign, submit));
+      body.appendChild(submit);
+    }
+  }
+  if (claims.length) {
+    const basis = document.createElement("div");
+    basis.className = "campaign-basis";
+    basis.innerHTML = `<strong>research basis</strong>${claims.map((claim) => {
+      const sources = (claim.sources || []).map((source) => `<button class="campaign-source" data-source-type="${escapeHtml(source.type)}" data-source-id="${escapeHtml(source.id)}">${escapeHtml(`${source.type}:${source.id}`)}</button>`).join("");
+      const metadata = [claim.type || "claim", claim.status || "unverified", claim.confidence ? `${claim.confidence} confidence` : null, claim.scope || null].filter(Boolean).join(" · ");
+      return `<div class="campaign-claim"><span>${escapeHtml(metadata)}</span>${escapeHtml(claim.text || String(claim))}${sources ? `<div class="campaign-sources">${sources}</div>` : ""}</div>`;
+    }).join("")}`;
+    for (const source of basis.querySelectorAll(".campaign-source")) {
+      source.onclick = () => navigateCampaignSource(campaign, source.dataset.sourceType, source.dataset.sourceId);
+    }
+    body.appendChild(basis);
+  }
+  if (assumptions.length) {
+    const list = document.createElement("div");
+    list.className = "campaign-assumptions";
+    list.innerHTML = `<strong>assumptions to test</strong>${assumptions.map((item) => `<div>• ${escapeHtml(item)}</div>`).join("")}`;
+    body.appendChild(list);
+  }
+  if (limitations.length) {
+    const limits = document.createElement("div");
+    limits.className = "campaign-limitations";
+    limits.innerHTML = `<strong>current limitations</strong>${limitations.map((item) => `<div>• ${escapeHtml(item)}</div>`).join("")}`;
+    body.appendChild(limits);
+  }
+  els.campaignBody.appendChild(section);
+}
+
+function renderCampaignBasis(campaign) {
+  const section = document.createElement("section");
+  section.className = "campaign-section campaign-review-basis";
+  const methodology = campaign.methodology;
+  const device = campaign.deviceSnapshot || {};
+  const research = campaign.researchMaterial || {};
+  const supplied = Object.entries(research).filter(([, value]) =>
+    value != null && value !== "" && (!Array.isArray(value) || value.length));
+  const deviceFacts = Object.entries(device).filter(([, value]) => value != null && value !== "").slice(0, 12);
+  const externalSources = campaign.externalSources || [];
+  section.innerHTML =
+    `<div class="campaign-section-head"><span>methodology &amp; endpoint</span><small>reviewed planning basis</small></div>` +
+    `<div class="campaign-review-grid">` +
+    `<div><b>methodology</b><strong>${escapeHtml(methodology ? `${methodology.name || methodology.key} v${methodology.version || "?"}` : "pending selection")}</strong>` +
+    `${methodology?.classificationReason ? `<p>${escapeHtml(methodology.classificationReason)}</p>` : ""}` +
+    `${methodology?.candidateKey ? `<p>Candidate withheld: ${escapeHtml(methodology.candidateKey)}</p>` : ""}</div>` +
+    `<div><b>endpoint snapshot</b><strong>${escapeHtml(campaign.instanceId || "unknown instance")}</strong>` +
+    `${deviceFacts.length ? deviceFacts.map(([key, value]) => `<p>${escapeHtml(key)}: ${escapeHtml(Array.isArray(value) ? value.join(", ") : String(value))}</p>`).join("") : "<p>No additional safe device metadata was captured.</p>"}</div>` +
+    `<div class="campaign-review-wide"><b>supplied research material</b>` +
+    `${supplied.length ? supplied.map(([key, value]) => `<p><strong>${escapeHtml(key)}</strong> ${escapeHtml(Array.isArray(value) ? value.join(" · ") : String(value))}</p>`).join("") : "<p>No external research material was supplied.</p>"}</div>` +
+    `<div class="campaign-review-wide"><b>external source provenance</b>` +
+    `${externalSources.length ? externalSources.map((source) => `<p><button class="campaign-source" data-source-type="external_source" data-source-id="${escapeHtml(source.id)}">${escapeHtml(source.id)}</button> <strong>${escapeHtml(source.status)}</strong> · ${escapeHtml(source.extractionStatus || "pending")}<br><span>${escapeHtml(source.originalUri || "unknown URI")}${source.finalUri && source.finalUri !== source.originalUri ? ` → ${escapeHtml(source.finalUri)}` : ""}${source.retrievedAt ? ` · ${escapeHtml(source.retrievedAt)}` : ""}${source.contentSha256 ? ` · SHA-256 ${escapeHtml(source.contentSha256)}` : ""}${source.contentType ? ` · ${escapeHtml(source.contentType)}` : ""}${source.byteLength != null ? ` · ${escapeHtml(source.byteLength)} bytes` : ""}${source.errorCode ? ` · ${escapeHtml(source.errorCode)}` : ""}</span></p>`).join("") : `<p>${campaign.resolveReferences ? "No reference could be resolved into persisted evidence." : "Server-side source resolution was not requested."}</p>`}</div>` +
+    `</div>`;
+  for (const source of section.querySelectorAll(".campaign-source")) {
+    source.onclick = () => navigateCampaignSource(campaign, source.dataset.sourceType, source.dataset.sourceId);
+  }
+  els.campaignBody.appendChild(section);
+}
+
+function canWaiveCampaignControl(campaign) {
+  return campaign.status === "awaiting_approval" ||
+    (campaign.status === "checkpointing" && (campaign.checkpoints || []).some((checkpoint) => checkpoint.status === "running"));
+}
+
+async function waiveCampaignControl(campaign, controlKey, defaultLimitation) {
+  const rationale = prompt(`Why is control ${controlKey} unavailable at this review boundary?`);
+  if (!rationale) return;
+  const claimLimitation = prompt("Required limitation on all resulting claims:", defaultLimitation);
+  if (!claimLimitation) return;
+  const expiresAt = prompt("Optional waiver expiry (ISO timestamp); leave blank for none:", "") || null;
+  setCampaignActionError("");
+  try {
+    const updated = await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}/control-waivers`, {
+      method: "POST",
+      body: JSON.stringify({ instanceId, revision: campaign.revision, controlKey, rationale, claimLimitation, expiresAt }),
+    });
+    campaigns.set(campaign.id, updated);
+    renderCampaign(updated);
+  } catch (error) {
+    setCampaignActionError(`Control waiver failed: ${error.message}`);
+    if (error.status === 409) await refreshViewedCampaign();
+  }
+}
+
+function renderCampaignCriteriaAndControls(campaign) {
+  const criteria = campaign.campaignSuccessCriteria || [];
+  const research = campaign.researchMaterial || {};
+  const controls = [
+    research.scopeConstraints ? ["scope", research.scopeConstraints] : null,
+    research.disruptionAllowance ? ["disruption", research.disruptionAllowance] : null,
+    research.recoveryExpectations ? ["recovery", research.recoveryExpectations] : null,
+  ].filter(Boolean);
+  const taskControls = campaignTasks(campaign).flatMap((task) => (task.stopConditions || []).map((item) => ({
+    taskKey: task.key || task.taskKey,
+    condition: item.condition,
+    action: item.action,
+  })));
+  const controlState = campaign.controlState || { status: "not_required", controls: [], limitations: [] };
+  const experimentalControls = controlState.controls || [];
+  const section = document.createElement("section");
+  section.className = "campaign-section";
+  section.innerHTML =
+    `<div class="campaign-section-head"><span>success criteria &amp; controls</span><small>${criteria.length} campaign criteria</small></div>` +
+    `<div class="campaign-review-grid">` +
+    `<div><b>campaign success</b>${criteria.length ? criteria.map((criterion, index) => `<p><strong>${escapeHtml(criterion.id || criterion.key || `criterion-${index + 1}`)}</strong> ${escapeHtml(criterion.description || criterion.criterion || String(criterion))}${criterion.measurement ? `<br><span>measure: ${escapeHtml(criterion.measurement)}</span>` : ""}</p>`).join("") : "<p>No campaign-level criterion is declared.</p>"}</div>` +
+    `<div><b>experimental controls · ${escapeHtml(controlState.status)}</b>${experimentalControls.length ? experimentalControls.map((control) => `<p><strong>${escapeHtml(control.label || control.key)}</strong> <span class="${campaignStatusClass(control.status)}">${escapeHtml(control.status)}</span><br><span>${escapeHtml(control.runIds?.length || 0)}/${escapeHtml(control.minimumDistinctRuns || 1)} retained · ${escapeHtml(control.passingRunIds?.length || 0)}/${escapeHtml(control.minimumPassingRuns || control.minimumDistinctRuns || 1)} passing · ${escapeHtml(control.controlRole || "other")}</span>${control.waiver ? `<br><span>waiver: ${escapeHtml(control.waiver.rationale)} · claim limit: ${escapeHtml(control.waiver.claimLimitation)}${control.waiver.expiresAt ? ` · expires ${escapeHtml(control.waiver.expiresAt)}` : ""}</span>` : control.reasons?.length ? `<br><span>${control.reasons.map(escapeHtml).join("; ")}</span>${canWaiveCampaignControl(campaign) ? `<button class="campaign-control-waive" data-control-key="${escapeHtml(control.key)}" data-claim-limitation="${escapeHtml(control.claimLimitation || "Claims requiring this control are unsupported.")}">request scoped waiver</button>` : ""}` : ""}</p>`).join("") : "<p>No methodology control is required.</p>"}</div>` +
+    `<div><b>experimental boundaries</b>${controls.length ? controls.map(([label, value]) => `<p><strong>${escapeHtml(label)}</strong> ${escapeHtml(String(value))}</p>`).join("") : "<p>No intake-level control or boundary is declared.</p>"}` +
+    `${taskControls.length ? `<details><summary>${taskControls.length} task stop conditions</summary>${taskControls.map((item) => `<p><strong>${escapeHtml(item.taskKey)}</strong> ${escapeHtml(item.condition)} → ${escapeHtml(item.action)}</p>`).join("")}</details>` : ""}</div>` +
+    `</div>`;
+  for (const button of section.querySelectorAll(".campaign-control-waive")) {
+    button.onclick = () => waiveCampaignControl(campaign, button.dataset.controlKey, button.dataset.claimLimitation);
+  }
+  els.campaignBody.appendChild(section);
+}
+
+function renderCampaignAuthority(campaign) {
+  const review = campaignReview(campaign);
+  const section = document.createElement("section");
+  section.className = "campaign-section campaign-authority";
+  const elevated = review.elevatedTasks || [];
+  const approvalHistory = campaign.approvalHistory || [];
+  const unresolved = review.unresolvedRecovery || [];
+  section.innerHTML =
+    `<div class="campaign-section-head"><span>impact &amp; recovery</span><small>maximum planned ${escapeHtml(review.maximumPlannedImpact)} impact</small></div>` +
+    `<div class="campaign-authority-body">` +
+    `${unresolved.length ? `<div class="campaign-recovery-risk"><strong>Unresolved device-state risk</strong>${unresolved.map((item) => `<div>${escapeHtml(item.taskKey)} cleanup ${escapeHtml(item.status)}${item.cleanup?.steps?.filter((step) => step.status !== "succeeded").map((step) => ` · ${step.error || step.description || step.id}`).map(escapeHtml).join("") || ""}</div>`).join("")}</div>` : ""}` +
+    `${elevated.length ? elevated.map((task) => `<article class="campaign-elevated-task"><div><strong>${escapeHtml(task.key)}</strong><span>${escapeHtml(task.impact?.level || "high")} · stage ${escapeHtml(task.stageKey || "current")}</span></div><p>${escapeHtml(task.impact?.rationale || "No impact rationale recorded.")}</p><p><b>recovery</b> ${escapeHtml(task.recovery?.strategy || (task.recovery?.irreversibilityAccepted ? `Irreversible: ${task.recovery.irreversibilityRationale || "accepted"}` : "No recovery commitment recorded."))}</p>${task.recovery?.prerequisites?.length ? `<p><b>known-state prerequisites</b> ${escapeHtml(task.recovery.prerequisites.map((item) => item.description || item.type).join(" · "))}</p>` : ""}${task.recovery?.steps?.length ? `<p>${task.recovery.steps.map((step) => escapeHtml(step)).join(" → ")}</p>` : ""}${task.recovery?.finalizers?.length ? `<p><b>always-run cleanup</b> ${escapeHtml(task.recovery.finalizers.map((item) => `${item.tool}: ${item.description || item.id}`).join(" · "))}</p>` : ""}${task.allowedTools?.length ? `<p><b>tools</b> ${escapeHtml(task.allowedTools.join(", "))}</p>` : ""}</article>`).join("") : "<p class=\"campaign-empty-note\">No high or destructive tasks are planned.</p>"}` +
+    `${approvalHistory.length ? `<details class="campaign-approval-history"><summary>prior approval scopes</summary>${approvalHistory.map((item) => `<p>stage <b>${escapeHtml(item.stageKey || "legacy")}</b> through <b>${escapeHtml(item.impactCeiling || "unknown")}</b> · ${escapeHtml((item.releasedTaskKeys || []).join(", ") || `${item.taskCount || 0} legacy tasks`)}</p>`).join("")}</details>` : ""}` +
+    `</div>`;
+  els.campaignBody.appendChild(section);
+}
+
+function renderApprovalDecision(campaign) {
+  if (!isReadyReview(campaign)) return;
+  const review = campaignReview(campaign);
+  const section = document.createElement("section");
+  section.className = `campaign-approval-decision ${review.canApprove ? "ready" : "blocked"}`;
+  const stage = review.currentStage?.key || campaign.currentStageKey || "current";
+  section.innerHTML =
+    `<div class="campaign-section-head"><span>approval decision</span><small>stage- and impact-scoped authority</small></div>` +
+    `<div class="campaign-approval-body">` +
+    `<p>Approve <b>${escapeHtml(stage)}</b> through <b>${escapeHtml(review.impactCeiling)}</b> impact. Only these tasks enter the scheduler:</p>` +
+    `<div class="campaign-scope-tasks">${review.releasableTaskKeys.length ? review.releasableTaskKeys.map((key) => `<span>${escapeHtml(key)}</span>`).join("") : "<em>none</em>"}</div>` +
+    `<div class="campaign-credential-state"><span class="${review.credentialReadiness.campaignCredential ? "ok" : "missing"}">Corellium campaign token ${review.credentialReadiness.campaignCredential ? "ready" : "missing"}</span><span class="${review.credentialReadiness.anthropicApiKey ? "ok" : "missing"}">Anthropic API key ${review.credentialReadiness.anthropicApiKey ? "ready" : "missing"}</span></div>` +
+    `${review.blockingReasons.length ? `<div id="campaign-approval-blockers" class="campaign-approval-blockers"><strong>Approval is blocked because</strong>${review.blockingReasons.map((item) => `<div>• ${escapeHtml(item.message)}</div>`).join("")}</div>` : "<p class=\"campaign-approval-ready\">No approval blockers remain.</p>"}` +
+    `<div class="campaign-decision-actions"></div></div>`;
+  const actions = section.querySelector(".campaign-decision-actions");
+  const approve = actionButton(`approve ${stage} through ${review.impactCeiling} impact`, "campaign-action primary", () => campaignTransition(campaign, "approve"));
+  approve.disabled = !review.canApprove;
+  if (!review.canApprove) approve.setAttribute("aria-describedby", "campaign-approval-blockers");
+  actions.append(approve, actionButton("reject campaign", "campaign-action danger", () => campaignTransition(campaign, "reject")));
+  els.campaignBody.appendChild(section);
+}
+
+function navigateCampaignSource(campaign, type, id) {
+  if (type === "artifact") return openArtifactViewer(id, id);
+  if (type === "task_result") {
+    const task = campaignTasks(campaign).find((item) => taskResult(item)?.id === id);
+    const result = task && taskResult(task);
+    if (!result) return setStatus(`task result ${id} is unavailable`);
+    const card = [...els.campaignBody.querySelectorAll(".campaign-task")]
+      .find((item) => item.dataset.taskId === task.id);
+    card?.scrollIntoView({ behavior: "smooth", block: "center" });
+    card?.querySelector(".task-result")?.setAttribute("open", "");
+    return setStatus(`task result ${id}: ${result.summary}`);
+  }
+  if (type === "answer") {
+    const answer = (campaign.answers || []).find((item) => item.id === id);
+    return setStatus(answer ? `answer ${answer.questionKey} v${answer.version}: ${JSON.stringify(answer.value)}` : `answer source ${id} is unavailable`);
+  }
+  if (type === "campaign_input") {
+    const value = id === "objective" ? campaign.objective : campaign.researchMaterial?.[id];
+    return setStatus(value == null || value === "" ? `campaign input ${id} is unavailable` : `${id}: ${JSON.stringify(value)}`);
+  }
+  if (type === "device_snapshot") {
+    const value = campaign.deviceSnapshot?.[id];
+    return setStatus(value == null || value === "" ? `device metadata ${id} is unavailable` : `${id}: ${value}`);
+  }
+  if (type === "external_source") {
+    const source = (campaign.externalSources || []).find((item) => item.id === id);
+    if (!source) return setStatus(`external source ${id} is unavailable`);
+    const provenance = [source.status, source.extractionStatus, source.retrievedAt, source.contentSha256 && `SHA-256 ${source.contentSha256}`].filter(Boolean).join(" · ");
+    return setStatus(`${id}: ${provenance}${source.extractedText ? ` · ${source.extractedText.slice(0, 1000)}` : ""}`);
+  }
+  setStatus(`${type}:${id}`);
+}
+
+async function submitCampaignAnswers(campaign, button) {
+  const questions = Array.isArray(campaign.questions) ? campaign.questions : [];
+  const answers = [];
+  for (const question of questions) {
+    const control = els.campaignBody.querySelector(`.campaign-answer-control[data-question-key="${CSS.escape(question.key)}"]`);
+    if (!control) continue;
+    const value = questionAnswerValue(control, question);
+    const empty = value == null || value === "" || (Array.isArray(value) && value.length === 0);
+    if (empty) {
+      if (question.blocking !== false) {
+        const error = control.closest(".campaign-question")?.querySelector(".campaign-answer-error");
+        if (error) {
+          error.textContent = "An answer is required before replanning.";
+          error.hidden = false;
+        }
+        control.focus?.();
+        return setCampaignActionError(`Answer required: ${question.prompt}`);
+      }
+      continue;
+    }
+    answers.push({ questionKey: question.key, value });
+  }
+  if (!answers.length) return setCampaignActionError("Provide at least one answer.");
+  button.disabled = true;
+  button.textContent = "submitting…";
+  try {
+    const updated = await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}/answers`, {
+      method: "POST",
+      body: JSON.stringify({ instanceId, revision: campaign.revision, answers }),
+    });
+    campaigns.set(campaign.id, updated);
+    renderCampaign(updated);
+    subscribeCampaign(campaign.id);
+  } catch (error) {
+    setCampaignActionError(`Answer submission failed: ${error.message}`);
+    if (error.status === 409) await refreshViewedCampaign();
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function loadCampaigns() {
@@ -943,9 +1356,11 @@ function formatCampaignCounts(campaign) {
   const parts = [];
   if (c.ready) parts.push(`${c.ready} ready`);
   if (c.running) parts.push(`${c.running} running`);
-  if (c.blocked) parts.push(`${c.blocked} blocked`);
-  if (c.succeeded) parts.push(`${c.succeeded} done`);
-  if (c.failed) parts.push(`${c.failed} failed`);
+  if (c.finished) parts.push(`${c.finished} finished`);
+  if (c.satisfied) parts.push(`${c.satisfied} satisfied`);
+  if (c.inconclusive) parts.push(`${c.inconclusive} inconclusive`);
+  if (c.blocked || c.outcomeBlocked) parts.push(`${(c.blocked || 0) + (c.outcomeBlocked || 0)} blocked`);
+  if (c.failed || c.outcomeFailed || c.executionFailed) parts.push(`${(c.failed || c.outcomeFailed || 0) + (c.executionFailed || 0)} failed`);
   return parts.join(" · ") || `${c.total || 0} tasks`;
 }
 
@@ -974,6 +1389,7 @@ function renderCampaignList() {
 
 async function openCampaign(id) {
   viewingCampaignId = id;
+  campaignActionError = "";
   if (campaignStreamAbort) campaignStreamAbort.abort();
   campaignStreamAbort = null;
   showPanel("campaign");
@@ -993,15 +1409,26 @@ function renderCampaign(campaign) {
   els.campaignTitle.textContent = short || "campaign";
   els.campaignBody.replaceChildren();
 
+  const actionError = document.createElement("div");
+  actionError.className = "campaign-action-error";
+  actionError.tabIndex = -1;
+  actionError.setAttribute("role", "alert");
+  actionError.textContent = campaignActionError ? `⚠ ${campaignActionError}` : "";
+  actionError.hidden = !campaignActionError;
+  els.campaignBody.appendChild(actionError);
+
   const overview = document.createElement("section");
   overview.className = "campaign-overview";
   const counts = campaign.counts || campaignCounts(campaign);
   overview.innerHTML =
     `<div class="campaign-overview-head"><span class="campaign-badge ${campaignStatusClass(campaign.status)}">${escapeHtml(campaign.status || "unknown")}</span><span class="campaign-revision">rev ${Number(campaign.revision || 0)}</span></div>` +
     `<div class="campaign-objective">${escapeHtml(campaign.objective || "")}</div>` +
+    `<div class="campaign-intake-summary"><span>${escapeHtml(campaignModeLabel(campaign.campaignMode))}</span><span>${escapeHtml(targetOutcomeLabel(campaign.targetOutcome))}</span>${campaign.disposition ? `<span>${escapeHtml(campaign.disposition)}</span>` : ""}${campaign.methodology ? `<span>${escapeHtml(campaign.methodology.name || campaign.methodology.key)} v${escapeHtml(campaign.methodology.version || "?")}</span>` : ""}</div>` +
     `<div class="campaign-counts">` +
     `<span><b>${counts.ready || 0}</b> ready</span><span><b>${counts.running || 0}</b> running</span>` +
-    `<span><b>${counts.blocked || 0}</b> blocked</span><span><b>${counts.succeeded || 0}</b> done</span>` +
+    `<span><b>${counts.finished || 0}</b> finished</span><span><b>${counts.satisfied || 0}</b> satisfied</span>` +
+    `<span><b>${counts.inconclusive || 0}</b> inconclusive</span><span><b>${counts.blocked || 0}</b> dependency blocked</span>` +
+    `<span><b>${counts.failed || counts.outcomeFailed || 0}</b> outcome failed</span><span><b>${counts.executionFailed || 0}</b> execution failed</span>` +
     `</div><div class="campaign-actions"></div>`;
   els.campaignBody.appendChild(overview);
   renderCampaignActions(campaign, overview.querySelector(".campaign-actions"));
@@ -1015,14 +1442,43 @@ function renderCampaign(campaign) {
     els.campaignBody.appendChild(validation);
   }
 
+  renderPlanningDisposition(campaign);
+  renderCampaignBasis(campaign);
+
+  const quality = campaign.quality;
+  if (quality?.findings?.length || quality?.status) {
+    const section = document.createElement("section");
+    section.className = `campaign-quality ${quality.status || "unknown"}`;
+    const findings = quality.findings || [];
+    const acknowledged = new Set((campaign.warningAcknowledgements || []).map((item) => item.findingId));
+    const material = findings.filter((item) => item.severity === "warning" && item.material !== false);
+    const dimensions = quality.scoring?.dimensions || [];
+    section.innerHTML =
+      `<div class="campaign-section-head"><span>semantic quality</span><span>${escapeHtml(quality.status || "unknown")}${quality.scoring ? ` · ${Number(quality.scoring.aggregate)}/100` : ""}</span></div>` +
+      `<div class="campaign-quality-counts"><b>${Number(quality.counts?.blocker || 0)}</b> blockers · <b>${Number(quality.counts?.warning || 0)}</b> warnings · validator ${escapeHtml(quality.validatorVersion || "unknown")} · scoring ${escapeHtml(quality.scoring?.version || "legacy")}</div>` +
+      `${campaign.generation ? `<div class="campaign-quality-generation">planner ${escapeHtml(campaign.generation.plannerModel || "unknown")} · critic ${escapeHtml(campaign.generation.criticModel || "unknown")} (${escapeHtml(campaign.generation.criticStatus || quality.critic?.status || "not run")}) · prompts ${escapeHtml(campaign.generation.plannerPromptVersion || "?")}/${escapeHtml(campaign.generation.criticPromptVersion || "?")}</div>` : ""}` +
+      `${dimensions.length ? `<div class="campaign-quality-dimensions">${dimensions.map((item) => `<div><span>${escapeHtml(item.id)}</span><b>${Number(item.score)}</b>${item.deductions.length ? `<small>${item.deductions.map((d) => `−${d.points} ${escapeHtml(d.checkId)}`).join(" · ")}</small>` : ""}</div>`).join("")}</div>` : ""}` +
+      findings.map((item) => `<div id="${escapeHtml(item.id)}" class="campaign-quality-finding ${escapeHtml(item.severity || "warning")}"><b>${escapeHtml(item.severity || "warning")} · ${escapeHtml(item.category || "semantic")}</b><span>${escapeHtml(item.location || "campaign")}</span><div>${escapeHtml(item.message || "")}</div>${item.remediation ? `<small>${escapeHtml(item.remediation)}</small>` : ""}${item.severity === "warning" && item.material !== false ? `<label class="quality-ack"><input type="checkbox" data-finding-id="${escapeHtml(item.id)}" ${acknowledged.has(item.id) ? "checked disabled" : ""}> I acknowledge this material warning</label>` : ""}</div>`).join("") +
+      `${material.some((item) => !acknowledged.has(item.id)) ? '<button class="campaign-action secondary acknowledge-warnings">save warning acknowledgements</button>' : ""}`;
+    const acknowledge = section.querySelector(".acknowledge-warnings");
+    if (acknowledge) acknowledge.onclick = () => acknowledgeCampaignWarnings(campaign, section, acknowledge);
+    els.campaignBody.appendChild(section);
+  }
+
+  renderCampaignCriteriaAndControls(campaign);
+  renderCampaignStages(campaign);
+  renderCampaignAuthority(campaign);
+
   if (["running", "checkpointing"].includes(campaign.status)) renderSchedulerStrip(campaign);
 
-  const taskSection = document.createElement("section");
-  taskSection.className = "campaign-section";
-  taskSection.innerHTML = `<div class="campaign-section-head"><span>task graph</span><button class="task-add-btn ${REVIEW_STATUSES.has(campaign.status) ? "" : "hidden"}">+ task</button></div><div class="campaign-task-list"></div>`;
-  taskSection.querySelector(".task-add-btn").onclick = () => openTaskModal(campaign);
-  els.campaignBody.appendChild(taskSection);
-  renderTaskGraph(campaign, taskSection.querySelector(".campaign-task-list"));
+  if (campaignTasks(campaign).length || !["needs_input", "unsupported"].includes(campaign.status)) {
+    const taskSection = document.createElement("section");
+    taskSection.className = "campaign-section";
+    taskSection.innerHTML = `<div class="campaign-section-head"><span>task graph</span><button class="task-add-btn ${isReadyReview(campaign) ? "" : "hidden"}">+ task</button></div><div class="campaign-task-list"></div>`;
+    taskSection.querySelector(".task-add-btn").onclick = () => openTaskModal(campaign);
+    els.campaignBody.appendChild(taskSection);
+    renderTaskGraph(campaign, taskSection.querySelector(".campaign-task-list"));
+  }
 
   renderCheckpointTimeline(campaign);
 
@@ -1031,6 +1487,27 @@ function renderCampaign(campaign) {
     summary.className = "campaign-summary";
     summary.innerHTML = `<div class="campaign-section-head">campaign summary</div><div class="campaign-summary-body">${renderMarkdown(campaign.summary || "")}${(campaign.keyFindings || []).map((f) => `<div class="campaign-finding">• ${escapeHtml(f)}</div>`).join("")}</div>`;
     els.campaignBody.appendChild(summary);
+  }
+
+  renderApprovalDecision(campaign);
+}
+
+async function acknowledgeCampaignWarnings(campaign, section, button) {
+  const findingIds = [...section.querySelectorAll(".quality-ack input:checked:not(:disabled)")]
+    .map((input) => input.dataset.findingId);
+  if (!findingIds.length) return setStatus("select at least one material warning to acknowledge");
+  button.disabled = true;
+  try {
+    const updated = await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}/warning-acknowledgements`, {
+      method: "POST",
+      body: JSON.stringify({ instanceId, revision: campaign.revision, findingIds }),
+    });
+    campaigns.set(campaign.id, updated);
+    renderCampaign(updated);
+  } catch (error) {
+    setCampaignActionError(`Warning acknowledgement failed: ${error.message}`);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1045,14 +1522,14 @@ function actionButton(label, className, handler, title = "") {
 
 function renderCampaignActions(campaign, container) {
   container.append(actionButton("export JSON", "campaign-action secondary", (event) => exportCampaign(campaign, event.currentTarget), "Download a credential-free campaign review file"));
-  if (REVIEW_STATUSES.has(campaign.status)) {
-    container.append(
-      actionButton("edit objective", "campaign-action secondary", () => editCampaignObjective(campaign)),
-      actionButton("approve graph", "campaign-action primary", () => campaignTransition(campaign, "approve"), "Release all valid tasks to the scheduler"),
-      actionButton("reject", "campaign-action danger", () => campaignTransition(campaign, "reject"))
-    );
+  if (INTAKE_EDIT_STATUSES.has(campaign.status)) {
+    container.append(actionButton(
+      ["needs_input", "unsupported"].includes(campaign.status) ? "revise & replan" : "edit intake",
+      "campaign-action secondary",
+      () => openCampaignModal(campaign)
+    ));
   }
-  if (![...TERMINAL_CAMPAIGN_STATUSES, "planning"].includes(campaign.status)) {
+  if (![...TERMINAL_CAMPAIGN_STATUSES, "planning", "awaiting_approval"].includes(campaign.status)) {
     container.append(actionButton("cancel campaign", "campaign-action danger", () => campaignTransition(campaign, "cancel")));
   } else if (campaign.status === "planning") {
     container.append(actionButton("cancel planning", "campaign-action danger", () => campaignTransition(campaign, "cancel")));
@@ -1091,10 +1568,12 @@ async function exportCampaign(campaign, button) {
 
 async function campaignTransition(campaign, action) {
   const hasWork = campaignTasks(campaign).some((t) => t.attemptCount || TASK_TERMINAL.has(t.status));
+  const review = campaignReview(campaign);
   const promptText = action === "approve"
-    ? "Approve this graph and release all tasks to the scheduler?"
+    ? `Approve stage ${review.currentStage?.key || campaign.currentStageKey || "current"} through ${review.impactCeiling} impact? This releases: ${review.releasableTaskKeys.join(", ") || "no tasks"}.`
     : `${action === "reject" ? "Reject" : "Cancel"} this campaign${hasWork ? "? Existing results will be retained." : "?"}`;
   if (!confirm(promptText)) return;
+  setCampaignActionError("");
   try {
     const updated = await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}/${action}`, {
       method: "POST",
@@ -1103,25 +1582,38 @@ async function campaignTransition(campaign, action) {
     campaigns.set(campaign.id, updated.campaign || updated);
     await refreshViewedCampaign();
   } catch (error) {
-    setStatus(`${action} failed: ${error.message}`);
+    setCampaignActionError(`${action} failed: ${error.message}`);
     if (error.status === 409) await refreshViewedCampaign();
   }
 }
 
-async function editCampaignObjective(campaign) {
-  const objective = prompt("Campaign objective", campaign.objective || "");
-  if (objective == null || !objective.trim() || objective.trim() === campaign.objective) return;
-  if (!confirm("Changing the objective will re-plan the draft graph. Continue?")) return;
-  try {
-    await campaignJson(`/campaigns/${encodeURIComponent(campaign.id)}`, {
-      method: "PATCH",
-      body: JSON.stringify({ instanceId, revision: campaign.revision, objective: objective.trim() }),
-    });
-    await refreshViewedCampaign();
-  } catch (error) {
-    setStatus(`objective update failed: ${error.message}`);
-    if (error.status === 409) await refreshViewedCampaign();
-  }
+function renderCampaignStages(campaign) {
+  const stages = [...(campaign.stages || [])].sort((a, b) =>
+    Number(a.order || 0) - Number(b.order || 0));
+  if (!stages.length) return;
+
+  const section = document.createElement("section");
+  section.className = "campaign-section campaign-stages";
+  const approval = campaign.approvalStageKey
+    ? `approved ${campaign.approvalStageKey} through ${campaign.approvedImpact || "unknown"} impact`
+    : "not yet approved";
+  section.innerHTML =
+    `<div class="campaign-section-head"><span>progressive stages</span><small>${escapeHtml(approval)}</small></div>` +
+    `<div class="campaign-stage-list">${stages.map((stage, index) => {
+      const current = stage.key === campaign.currentStageKey;
+      const status = stage.gateStatus || (current ? "active" : "locked");
+      const criteria = (label, items) => items?.length
+        ? `<div class="campaign-stage-criteria"><b>${label}</b>${items.map((item) => `<div>• ${escapeHtml(item)}</div>`).join("")}</div>`
+        : "";
+      return `<article class="campaign-stage ${escapeHtml(status)} ${current ? "current" : ""}">` +
+        `<div class="campaign-stage-head"><span>${index + 1}</span><b>${escapeHtml(stage.key)}</b><em>${escapeHtml(status)}</em></div>` +
+        `<p>${escapeHtml(stage.purpose || "")}</p>` +
+        `<div class="campaign-stage-meta">impact ceiling ${escapeHtml(stage.maxImpact || "low")}${stage.checkpointAfter ? " · checkpoint required" : ""}</div>` +
+        criteria("entry", stage.entryCriteria) + criteria("exit", stage.exitCriteria) +
+        `${stage.gateDecision ? `<details><summary>gate decision</summary><pre>${escapeHtml(JSON.stringify(stage.gateDecision, null, 2))}</pre></details>` : ""}` +
+        `</article>`;
+    }).join("")}</div>`;
+  els.campaignBody.appendChild(section);
 }
 
 function renderSchedulerStrip(campaign) {
@@ -1169,6 +1661,25 @@ function renderTaskGraph(campaign, container) {
     container.innerHTML = '<div class="campaign-empty">planning has not produced tasks yet</div>';
     return;
   }
+  const orderedStages = [...(campaign.stages || [])].sort((a, b) =>
+    Number(a.order || 0) - Number(b.order || 0));
+  if (orderedStages.length) {
+    const knownStages = new Set(orderedStages.map((stage) => stage.key));
+    for (const stage of orderedStages) {
+      const lane = document.createElement("div");
+      lane.className = `task-stage-label ${stage.key === campaign.currentStageKey ? "current" : ""}`;
+      lane.textContent = `${stage.key}${stage.key === campaign.currentStageKey ? " · current" : ""}`;
+      container.appendChild(lane);
+      for (const task of tasks.filter((item) => item.stageKey === stage.key)) {
+        container.appendChild(renderTaskCard(campaign, task));
+      }
+    }
+    for (const task of tasks.filter((item) => !knownStages.has(item.stageKey))) {
+      container.appendChild(renderTaskCard(campaign, task));
+    }
+    return;
+  }
+
   let lastDepth = null;
   const depthFor = new Map();
   const taskMap = new Map(tasks.map((t) => [t.key || t.taskKey || t.id, t]));
@@ -1186,7 +1697,7 @@ function renderTaskGraph(campaign, container) {
     if (depth !== lastDepth) {
       const lane = document.createElement("div");
       lane.className = "task-stage-label";
-      lane.textContent = `stage ${depth + 1}`;
+      lane.textContent = `dependency layer ${depth + 1}`;
       container.appendChild(lane);
       lastDepth = depth;
     }
@@ -1197,26 +1708,55 @@ function renderTaskGraph(campaign, container) {
 function renderTaskCard(campaign, task) {
   const card = document.createElement("article");
   card.className = `campaign-task ${campaignStatusClass(task.status)}`;
+  card.dataset.taskId = task.id || "";
   const key = task.key || task.taskKey || task.id;
   const deps = taskDependencies(task);
   const resources = taskResources(task);
   const result = taskResult(task);
   const findings = result?.findings || [];
+  const checks = result?.acceptanceChecks || [];
   const artifacts = result?.artifacts || result?.artifactRefs || [];
+  const runEvidence = result?.runEvidence || [];
   const attempts = task.attemptCount ?? task.attempts?.length ?? 0;
   const maxAttempts = task.maxAttempts ?? task.max_attempts ?? 1;
   card.innerHTML =
     `<div class="task-card-head"><span class="task-key">${escapeHtml(key)}</span><span class="task-status ${campaignStatusClass(task.status)}">${escapeHtml(task.status || "draft")}</span></div>` +
     `<div class="task-card-title">${escapeHtml(task.title || key)}</div>` +
     `<div class="task-card-instructions">${escapeHtml(task.instructions || task.description || "")}</div>` +
+    `${task.context ? `<div class="task-contract"><strong>context</strong><div>${escapeHtml(task.context)}</div></div>` : ""}` +
+    `${task.objective ? `<div class="task-contract-objective"><b>objective</b> ${escapeHtml(task.objective)}</div>` : ""}` +
+    `${(task.inputs || []).length ? `<div class="task-contract"><strong>inputs</strong>${task.inputs.map((item) => `<div>• ${escapeHtml(item)}</div>`).join("")}</div>` : ""}` +
+    `${(task.expectedOutputs || []).length ? `<div class="task-contract"><strong>expected outputs</strong>${task.expectedOutputs.map((item) => `<div>• ${escapeHtml(item)}</div>`).join("")}</div>` : ""}` +
+    `${(task.acceptanceCriteria || []).length ? `<div class="task-contract"><strong>acceptance</strong>${task.acceptanceCriteria.map((criterion) => `<div><b>${escapeHtml(criterion.id)}</b> ${escapeHtml(criterion.description)} <span>measure: ${escapeHtml(criterion.measurement)}${criterion.evidenceTypes?.length ? ` · evidence: ${escapeHtml(criterion.evidenceTypes.join(", "))}` : ""}</span></div>`).join("")}</div>` : ""}` +
+    `${(task.stopConditions || []).length ? `<div class="task-contract"><strong>stop conditions</strong>${task.stopConditions.map((condition) => `<div><b>${escapeHtml(condition.id)}</b> ${escapeHtml(condition.condition)} <span>→ ${escapeHtml(condition.action)}</span></div>`).join("")}</div>` : ""}` +
+    `${task.impact ? `<div class="task-contract"><strong>impact ${escapeHtml(task.impact.level || "low")}</strong><div>${escapeHtml(task.impact.rationale || "No rationale recorded")}</div></div>` : ""}` +
+    `${task.recovery ? `<div class="task-contract"><strong>recovery</strong><div>${escapeHtml(task.recovery.strategy || (task.recovery.irreversibilityAccepted ? `Irreversible: ${task.recovery.irreversibilityRationale || "accepted"}` : "No recovery strategy recorded"))}</div>${(task.recovery.steps || []).map((step) => `<div>• ${escapeHtml(step)}</div>`).join("")}</div>` : ""}` +
+    `${task.evidenceRetention ? `<div class="task-contract"><strong>evidence retention</strong><div>${escapeHtml((task.evidenceRetention.retain || []).join(", ") || "none")}${task.evidenceRetention.rationale ? ` · ${escapeHtml(task.evidenceRetention.rationale)}` : ""}</div></div>` : ""}` +
+    `${task.budgets ? `<div class="task-contract-meta">budget ${task.budgets.maxToolCalls ?? "∞"} calls · ${task.budgets.maxDurationSeconds ?? "∞"} seconds · ${task.budgets.maxArtifacts ?? "∞"} artifacts</div>` : ""}` +
+    `${(task.dependencyContracts || []).length ? `<div class="task-contract"><strong>dependency terms</strong>${task.dependencyContracts.map((dependency) => `<div><b>${escapeHtml(dependency.taskKey)}</b> outcomes ${escapeHtml((dependency.acceptedOutcomes || ["satisfied"]).join(", "))}${dependency.requiredCriteria?.length ? ` · criteria ${escapeHtml(dependency.requiredCriteria.join(", "))}` : ""}${dependency.requiredEvidenceTypes?.length ? ` · evidence ${escapeHtml(dependency.requiredEvidenceTypes.join(", "))}` : ""}</div>`).join("")}</div>` : ""}` +
     `${deps.length ? `<div class="task-row"><span>after</span><div class="task-chips">${deps.map((d) => `<span>${escapeHtml(d)}</span>`).join("")}</div></div>` : ""}` +
     `${(task.allowedTools || task.allowed_tools || []).length ? `<div class="task-row"><span>tools</span><div class="task-chips tools">${(task.allowedTools || task.allowed_tools).map((d) => `<span>${escapeHtml(d)}</span>`).join("")}</div></div>` : ""}` +
     `${resources.length ? `<div class="task-row"><span>resources</span><div class="task-chips">${resources.map((r) => `<span>${r.mode === "exclusive" ? "🔒" : "∥"} ${escapeHtml(r.key || r.resourceKey || "")}</span>`).join("")}</div></div>` : ""}` +
     `<div class="task-attempts">attempt ${attempts}/${maxAttempts}${task.error ? ` · <b>${escapeHtml(task.error)}</b>` : ""}${task.blockedReason ? ` · waiting: ${escapeHtml(task.blockedReason)}` : ""}</div>` +
-    `${result ? `<details class="task-result" open><summary>structured result</summary><div class="task-result-summary">${renderMarkdown(result.summary || "")}</div>${findings.map((f) => `<div class="campaign-finding">• ${escapeHtml(typeof f === "string" ? f : f.text || JSON.stringify(f))}</div>`).join("")}${artifacts.map((a) => `<div class="task-artifact">⊞ ${escapeHtml(typeof a === "string" ? a : a.name || a.id || "artifact")}</div>`).join("")}</details>` : ""}` +
+    `${result ? `<details class="task-result" open><summary>structured result</summary><div class="task-result-truth"><span class="task-outcome ${campaignStatusClass(result.outcome)}">outcome ${escapeHtml(result.outcome || "legacy_unknown")}</span><span>execution ${escapeHtml(task.status || "unknown")}</span><span>${escapeHtml(result.completionMode || "legacy")} report</span><span>recommend ${escapeHtml(result.recommendedDisposition || "checkpoint")}</span></div><div class="task-result-summary">${renderMarkdown(result.summary || "")}</div>${checks.length ? `<div class="task-acceptance-checks">${checks.map((check) => `<div class="${campaignStatusClass(check.status)}"><b>${escapeHtml(check.criterionId || "criterion")}</b><span>${escapeHtml(check.status || "not_evaluated")}</span><p>${escapeHtml(check.reason || "No reason recorded")}</p>${(check.evidence || []).map((source) => `<button class="campaign-source finding-source" data-source-type="${escapeHtml(source.type)}" data-source-id="${escapeHtml(source.id)}">${escapeHtml(`${source.type}:${source.id}`)}</button>`).join("")}</div>`).join("")}</div>` : ""}${findings.map((f) => {
+      const finding = typeof f === "string" ? { claim: f, status: "legacy" } : f;
+      const evidence = (finding.evidence || []).map((source) => {
+        const type = typeof source === "string" ? source.split(":", 1)[0] : source.type;
+        const id = typeof source === "string" ? source.slice(source.indexOf(":") + 1) : source.id;
+        return `<button class="campaign-source finding-source" data-source-type="${escapeHtml(type)}" data-source-id="${escapeHtml(id)}">${escapeHtml(`${type}:${id}`)}</button>`;
+      }).join("");
+      return `<div class="campaign-finding"><div>• ${escapeHtml(finding.claim || finding.text || JSON.stringify(finding))}</div>${evidence ? `<div class="campaign-sources">${evidence}</div>` : ""}</div>`;
+    }).join("")}${runEvidence.length ? `<details><summary>${runEvidence.length} reproducibility runs</summary>${runEvidence.map((run) => `<div class="task-artifact"><strong>${escapeHtml(run.runId)}</strong> · ${escapeHtml(run.controlRole)} · ${escapeHtml(run.environmentId)} · ${escapeHtml(run.inputHash)} · ${escapeHtml(run.timestamp)}<br>${escapeHtml((run.controlKeys || []).join(", "))} · signature ${escapeHtml(run.signature)}</div>`).join("")}</details>` : ""}${(result.limitations || []).map((item) => `<div class="task-limitation">limitation · ${escapeHtml(item)}</div>`).join("")}${artifacts.map((a) => `<div class="task-artifact">⊞ ${escapeHtml(typeof a === "string" ? a : a.name || a.id || "artifact")}</div>`).join("")}</details>` : ""}` +
     `<div class="task-actions"></div>`;
+  for (const source of card.querySelectorAll(".finding-source")) {
+    source.onclick = () => navigateCampaignSource(
+      campaign,
+      source.dataset.sourceType === "task-result" ? "task_result" : source.dataset.sourceType,
+      source.dataset.sourceId
+    );
+  }
   const actions = card.querySelector(".task-actions");
-  if (REVIEW_STATUSES.has(campaign.status) && !["rejected", "cancelled"].includes(task.status)) {
+  if (isReadyReview(campaign) && !["rejected", "cancelled"].includes(task.status)) {
     actions.append(
       actionButton("edit", "task-action", () => openTaskModal(campaign, task)),
       actionButton("reject", "task-action danger", () => taskTransition(campaign, task, "reject"))
@@ -1263,11 +1803,51 @@ function openTaskModal(campaign, task = null) {
   els.taskKey.disabled = !!task;
   els.taskTitle.value = task?.title || "";
   els.taskInstructions.value = task?.instructions || task?.description || "";
-  els.taskDependencies.value = task ? taskDependencies(task).join(", ") : "";
+  els.taskContext.value = task?.context || "";
+  els.taskObjective.value = task?.objective || task?.instructions || "";
+  els.taskObjectiveType.value = task?.objectiveType || "investigation";
+  const stages = [...(campaign.stages || [])].sort((a, b) =>
+    Number(a.order || 0) - Number(b.order || 0));
+  els.taskStage.replaceChildren(...stages.map((stage) => {
+    const option = document.createElement("option");
+    option.value = stage.key;
+    option.textContent = `${stage.key} · ${stage.maxImpact || "low"} impact`;
+    return option;
+  }));
+  if (!stages.length) {
+    const option = document.createElement("option");
+    option.value = task?.stageKey || "";
+    option.textContent = task?.stageKey || "legacy campaign";
+    els.taskStage.appendChild(option);
+  }
+  els.taskStage.value = task?.stageKey || campaign.currentStageKey || stages[0]?.key || "";
+  els.taskInputs.value = (task?.inputs || []).join("\n");
+  els.taskOutputs.value = (task?.expectedOutputs || []).join("\n");
+  els.taskCriteria.value = (task?.acceptanceCriteria || []).map((criterion) =>
+    `${criterion.id || ""} | ${criterion.description || ""} | ${criterion.measurement || ""} | ${(criterion.evidenceTypes || []).join(", ")} | ${criterion.required === false ? "optional" : "required"}`).join("\n");
+  els.taskStopConditions.value = (task?.stopConditions || []).map((condition) =>
+    `${condition.id || ""} | ${condition.condition || ""} | ${condition.action || "stop"}`).join("\n");
+  els.taskImpact.value = task?.impact?.level || "low";
+  els.taskImpactRationale.value = task?.impact?.rationale || "";
+  els.taskRecovery.value = task?.recovery?.strategy || "";
+  els.taskRecoveryPrerequisites.value = (task?.recovery?.prerequisites || []).map((item) =>
+    `${item.id || ""} | ${item.type || "other"} | ${item.description || ""} | ${item.required === false ? "optional" : "required"}`).join("\n");
+  els.taskRecoverySteps.value = (task?.recovery?.steps || []).join("\n");
+  els.taskRecoveryFinalizers.value = (task?.recovery?.finalizers || []).map((item) =>
+    `${item.id || ""} | ${item.tool || ""} | ${JSON.stringify(item.input || {})} | ${item.description || ""} | ${item.mandatory === false ? "optional" : "mandatory"}`).join("\n");
+  els.taskIrreversible.checked = task?.recovery?.irreversibilityAccepted === true;
+  els.taskIrreversibleRationale.value = task?.recovery?.irreversibilityRationale || "";
+  els.taskRetention.value = (task?.evidenceRetention?.retain || []).join(", ");
+  els.taskRetentionRationale.value = task?.evidenceRetention?.rationale || "";
+  els.taskDependencies.value = task ? (task.dependencyContracts || taskDependencies(task).map((taskKey) => ({ taskKey, acceptedOutcomes: ["satisfied"], requiredCriteria: [], requiredEvidenceTypes: [] })))
+    .map((dependency) => `${dependency.taskKey || dependency} | ${(dependency.acceptedOutcomes || ["satisfied"]).join(", ")} | ${(dependency.requiredCriteria || []).join(", ")} | ${(dependency.requiredEvidenceTypes || []).join(", ")}`).join("\n") : "";
   els.taskTools.value = (task?.allowedTools || task?.allowed_tools || []).join(", ");
   els.taskResources.value = task ? taskResources(task).map((r) => `${r.key || r.resourceKey}:${r.mode || "shared"}`).join("\n") : `device:${instanceId}:shared`;
   els.taskPriority.value = task?.priority ?? 0;
   els.taskMaxAttempts.value = task?.maxAttempts ?? task?.max_attempts ?? 2;
+  els.taskBudgetCalls.value = task?.budgets?.maxToolCalls ?? "";
+  els.taskBudgetDuration.value = task?.budgets?.maxDurationSeconds ?? "";
+  els.taskBudgetArtifacts.value = task?.budgets?.maxArtifacts ?? "";
   els.taskModalNote.textContent = "";
   els.taskModal.classList.remove("hidden");
   setTimeout(() => (task ? els.taskTitle : els.taskKey).focus(), 50);
@@ -1285,6 +1865,24 @@ function parseResources(value) {
   });
 }
 
+function parseLines(value) {
+  return value.split("\n").map((line) => line.trim()).filter(Boolean);
+}
+
+function parsePipeRows(value, fieldCount, label) {
+  return parseLines(value).map((line) => {
+    const fields = line.split("|").map((field) => field.trim());
+    if (fields.length !== fieldCount || fields.some((field, index) => index < fieldCount - 1 && !field)) {
+      throw new Error(`${label} must have ${fieldCount} pipe-separated fields: ${line}`);
+    }
+    return fields;
+  });
+}
+
+function optionalInteger(element) {
+  return element.value.trim() === "" ? null : Number(element.value);
+}
+
 async function saveTask() {
   const campaign = campaigns.get(viewingCampaignId);
   if (!campaign) return;
@@ -1296,13 +1894,56 @@ async function saveTask() {
       key: els.taskKey.value.trim(),
       title: els.taskTitle.value.trim(),
       instructions: els.taskInstructions.value.trim(),
-      dependencies: parseCsv(els.taskDependencies.value),
+      context: els.taskContext.value.trim(),
+      objective: els.taskObjective.value.trim(),
+      objectiveType: els.taskObjectiveType.value,
+      stageKey: els.taskStage.value,
+      inputs: parseLines(els.taskInputs.value),
+      expectedOutputs: parseLines(els.taskOutputs.value),
+      acceptanceCriteria: parsePipeRows(els.taskCriteria.value, 5, "Acceptance criteria").map(([id, description, measurement, evidence, requirement]) => {
+        if (!['required', 'optional'].includes(requirement.toLowerCase())) throw new Error(`Acceptance criterion ${id} must end in required or optional`);
+        return { id, description, measurement, evidenceTypes: parseCsv(evidence), required: requirement.toLowerCase() !== "optional" };
+      }),
+      stopConditions: parsePipeRows(els.taskStopConditions.value, 3, "Stop conditions").map(([id, condition, action]) => ({ id, condition, action })),
+      impact: { level: els.taskImpact.value, rationale: els.taskImpactRationale.value.trim() },
+      recovery: {
+        strategy: els.taskRecovery.value.trim(),
+        prerequisites: parsePipeRows(els.taskRecoveryPrerequisites.value, 4, "Known-state prerequisites").map(([id, type, description, requirement]) => {
+          const validTypes = new Set(["snapshot", "device_state", "app_state", "debugger_detached", "log_baseline", "other"]);
+          if (!validTypes.has(type)) throw new Error(`Known-state prerequisite ${id} has invalid type ${type}`);
+          if (!["required", "optional"].includes(requirement.toLowerCase())) throw new Error(`Known-state prerequisite ${id} must end in required or optional`);
+          return { id, type, description, required: requirement.toLowerCase() !== "optional" };
+        }),
+        steps: parseLines(els.taskRecoverySteps.value),
+        finalizers: parsePipeRows(els.taskRecoveryFinalizers.value, 5, "Cleanup finalizers").map(([id, tool, input, description, requirement]) => {
+          if (!["mandatory", "optional"].includes(requirement.toLowerCase())) throw new Error(`Cleanup finalizer ${id} must end in mandatory or optional`);
+          let parsedInput;
+          try { parsedInput = JSON.parse(input); } catch { throw new Error(`Cleanup finalizer ${id} input must be valid JSON`); }
+          if (!parsedInput || typeof parsedInput !== "object" || Array.isArray(parsedInput)) throw new Error(`Cleanup finalizer ${id} input must be a JSON object`);
+          return { id, tool, input: parsedInput, description, mandatory: requirement.toLowerCase() !== "optional" };
+        }),
+        irreversibilityAccepted: els.taskIrreversible.checked,
+        irreversibilityRationale: els.taskIrreversibleRationale.value.trim(),
+      },
+      evidenceRetention: { retain: parseCsv(els.taskRetention.value), rationale: els.taskRetentionRationale.value.trim() },
+      budgets: {
+        maxToolCalls: optionalInteger(els.taskBudgetCalls),
+        maxDurationSeconds: optionalInteger(els.taskBudgetDuration),
+        maxArtifacts: optionalInteger(els.taskBudgetArtifacts),
+      },
+      dependencyContracts: parsePipeRows(els.taskDependencies.value, 4, "Dependencies").map(([taskKey, outcomes, criteria, evidence]) => {
+        const acceptedOutcomes = parseCsv(outcomes);
+        const validOutcomes = new Set(["satisfied", "inconclusive", "blocked", "failed"]);
+        if (!acceptedOutcomes.length || acceptedOutcomes.some((outcome) => !validOutcomes.has(outcome))) throw new Error(`Dependency ${taskKey} has invalid accepted outcomes`);
+        return { taskKey, requiredStatus: "succeeded", acceptedOutcomes, requiredCriteria: parseCsv(criteria), requiredEvidenceTypes: parseCsv(evidence) };
+      }),
       allowedTools: parseCsv(els.taskTools.value),
       resources: parseResources(els.taskResources.value),
       priority: Number(els.taskPriority.value) || 0,
       maxAttempts: Number(els.taskMaxAttempts.value) || 1,
     };
-    if (!body.key || !body.title || !body.instructions) throw new Error("Key, title, and instructions are required");
+    if (!body.key || !body.title || !body.instructions || !body.objective) throw new Error("Key, title, instructions, and objective are required");
+    if (!body.expectedOutputs.length || !body.acceptanceCriteria.length) throw new Error("Expected outputs and acceptance criteria are required");
   } catch (error) {
     els.taskModalNote.textContent = `error: ${error.message}`;
     return;
@@ -1399,6 +2040,7 @@ async function openCampaignList() {
   if (campaignStreamAbort) campaignStreamAbort.abort();
   campaignStreamAbort = null;
   viewingCampaignId = null;
+  campaignActionError = "";
   try {
     await loadCampaigns();
     renderCampaignList();
@@ -1408,8 +2050,43 @@ async function openCampaignList() {
   }
 }
 
-async function openCampaignModal() {
-  els.campaignObjective.value = "";
+const CAMPAIGN_RESEARCH_CONTROLS = {
+  sourceMaterial: () => els.campaignSourceMaterial,
+  affectedVersions: () => els.campaignAffectedVersions,
+  fixedVersions: () => els.campaignFixedVersions,
+  knownComponent: () => els.campaignKnownComponent,
+  existingEvidence: () => els.campaignExistingEvidence,
+  scopeConstraints: () => els.campaignScopeConstraints,
+  disruptionAllowance: () => els.campaignDisruptionAllowance,
+  recoveryExpectations: () => els.campaignRecoveryExpectations,
+};
+
+function campaignResearchMaterial() {
+  const material = {
+    references: els.campaignReferences.value.split("\n").map((value) => value.trim()).filter(Boolean),
+  };
+  for (const [field, control] of Object.entries(CAMPAIGN_RESEARCH_CONTROLS)) material[field] = control().value.trim();
+  return material;
+}
+
+function setCampaignResearchMaterial(material = {}) {
+  els.campaignReferences.value = Array.isArray(material.references) ? material.references.join("\n") : "";
+  for (const [field, control] of Object.entries(CAMPAIGN_RESEARCH_CONTROLS)) control().value = material[field] || "";
+  els.campaignResearch.open = !!(
+    els.campaignReferences.value || Object.values(CAMPAIGN_RESEARCH_CONTROLS).some((control) => control().value)
+  );
+}
+
+async function openCampaignModal(campaign = null) {
+  editingCampaignId = campaign?.id || null;
+  els.campaignModalTitle.textContent = campaign ? "revise campaign intake" : "create campaign plan";
+  els.campaignCreateBtn.textContent = campaign ? "Save & replan" : "Create plan";
+  els.campaignObjective.value = campaign?.objective || "";
+  els.campaignTargetOutcome.value = campaign?.targetOutcome || "";
+  els.campaignMode.value = campaign?.campaignMode || "unspecified";
+  els.campaignMethodology.value = campaign?.methodologyRequestedKey || "";
+  setCampaignResearchMaterial(campaign?.researchMaterial);
+  els.campaignResolveReferences.checked = campaign?.resolveReferences === true;
   els.campaignToken.value = "";
   els.campaignModalNote.textContent = "";
   els.campaignModal.classList.remove("hidden");
@@ -1418,14 +2095,21 @@ async function openCampaignModal() {
     els.campaignTokenState.textContent = data.isSet
       ? "A dedicated token is saved. Leave blank to keep it."
       : "Required after approval. Browser session tokens are never saved.";
-  } catch { /* campaign creation will surface relevant failures */ }
+  } catch { /* submission will surface relevant failures */ }
   setTimeout(() => els.campaignObjective.focus(), 50);
 }
 
-async function createCampaign() {
+function closeCampaignModal() {
+  editingCampaignId = null;
+  els.campaignModal.classList.add("hidden");
+}
+
+async function submitCampaign() {
   const objective = els.campaignObjective.value.trim();
   if (!objective) return;
-  els.campaignModalNote.textContent = "creating plan…";
+  const existing = editingCampaignId ? campaigns.get(editingCampaignId) : null;
+  if (existing && !confirm("Save these inputs and replace the current draft with a new plan?")) return;
+  els.campaignModalNote.textContent = existing ? "replanning…" : "creating plan…";
   els.campaignCreateBtn.disabled = true;
   try {
     const token = els.campaignToken.value.trim();
@@ -1435,18 +2119,30 @@ async function createCampaign() {
         body: JSON.stringify({ instanceId, token }),
       });
     }
-    const data = await campaignJson("/campaigns", {
-      method: "POST",
-      body: JSON.stringify({ instanceId, objective }),
-    });
+    const intake = {
+      instanceId,
+      objective,
+      campaignMode: els.campaignMode.value,
+      targetOutcome: els.campaignTargetOutcome.value || null,
+      methodologyRequestedKey: els.campaignMethodology.value || null,
+      researchMaterial: campaignResearchMaterial(),
+      resolveReferences: els.campaignResolveReferences.checked,
+    };
+    const data = existing
+      ? await campaignJson(`/campaigns/${encodeURIComponent(existing.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ ...intake, revision: existing.revision }),
+        })
+      : await campaignJson("/campaigns", { method: "POST", body: JSON.stringify(intake) });
     const campaign = data.campaign || data;
-    const id = campaign.id || data.campaignId;
+    const id = campaign.id || data.campaignId || existing?.id;
     if (!id) throw new Error("Campaign response did not include an id");
-    campaigns.set(id, { ...campaign, id, objective, status: campaign.status || "planning" });
-    els.campaignModal.classList.add("hidden");
+    campaigns.set(id, { ...existing, ...campaign, id, objective, status: campaign.status || "planning" });
+    closeCampaignModal();
     await openCampaign(id);
   } catch (error) {
     els.campaignModalNote.textContent = `error: ${error.message}`;
+    if (error.status === 409 && editingCampaignId) await refreshViewedCampaign();
   } finally {
     els.campaignCreateBtn.disabled = false;
   }
@@ -1455,14 +2151,14 @@ async function createCampaign() {
 // ---- Wire up ---------------------------------------------------------------
 els.settingsBtn.onclick = () => els.settings.classList.toggle("hidden");
 els.campaignsBtn.onclick = openCampaignList;
-els.campaignNewBtn.onclick = openCampaignModal;
+els.campaignNewBtn.onclick = () => openCampaignModal();
 els.campaignBackBtn.onclick = openCampaignList;
-els.campaignModalCancelBtn.onclick = () => els.campaignModal.classList.add("hidden");
-els.campaignCreateBtn.onclick = createCampaign;
+els.campaignModalCancelBtn.onclick = closeCampaignModal;
+els.campaignCreateBtn.onclick = submitCampaign;
 els.campaignObjective.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
     event.preventDefault();
-    createCampaign();
+    submitCampaign();
   }
 });
 els.taskModalCancelBtn.onclick = closeTaskModal;

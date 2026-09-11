@@ -1,28 +1,23 @@
 ---
+key: crypto-analysis
 name: Crypto Analysis
-keywords: [crypto, cryptography, encryption, decryption, key, aes, rsa, ecc, tls, ssl, certificate, cipher, hash, hmac, signing, signature, keychain, nsuserdefaults, obfuscation, entropy, random, prng, kdf, pbkdf2, pinning, certificate pinning]
+version: 1
+keywords: [crypto, cryptography, encryption, decryption, key, aes, rsa, ecc, tls, ssl, certificate, cipher, hash, hmac, signing, signature, keychain, obfuscation, entropy, random, prng, kdf, pinning]
+supportedOutcomes: [orientation, applicability, reachability, root_cause, exploitability_assessment]
+requiredInputs: []
+stageTemplate: [{"key":"inventory","purpose":"Identify relevant cryptographic surfaces and persisted evidence","maxImpact":"none"},{"key":"storage","purpose":"Assess key and secret storage","maxImpact":"low"},{"key":"runtime","purpose":"Observe cryptographic API use where justified","maxImpact":"medium"},{"key":"review","purpose":"Evaluate findings and evidence limits","maxImpact":"none"}]
+qualityRules: [distinguish algorithm presence from a demonstrated weakness, never persist secret values as review evidence, dynamic instrumentation requires a grounded target API]
+toolPolicyHints: [inspect metadata and storage before runtime hooks, redact keys credentials and bearer values, grant instrumentation only for a named evidence requirement]
 ---
 
-Focus on where keys and secrets live and how they are derived or used — not just that crypto is present.
+Focus on where keys and secrets live and how they are derived or used, not merely that cryptography is present.
 
-## Recommended agent decomposition
+## Planning-only sequence
 
-1. **key-storage-scanner** — `read_file` on known secret locations (`/data/data/<pkg>/shared_prefs/`, `/private/var/mobile/Containers/`, keychain plist paths). Report: any base64 blobs, hex strings, or cleartext credentials found.
-2. **tls-inspector** — `write_frida_script` hooking `SecTrustEvaluate` / `SSLHandshake` (iOS) or `X509TrustManager` (Android) to detect certificate pinning. Report: pinning present, bypass possible.
-3. **crypto-api-tracer** — `frida_attach` + `write_frida_script` hooking CommonCrypto (`CCCrypt`), OpenSSL (`EVP_*`), or BouncyCastle entry points. Report: algorithm, key length, IV reuse, mode of operation.
-4. **entropy-checker** — `read_file` suspected key material files and check for low-entropy patterns (repeated bytes, ASCII sequences). Report: entropy estimate and location.
+1. Inventory the relevant application, storage locations, protocols, and supplied evidence.
+2. Define evidence-safe checks for hardcoded or improperly stored material without retaining secret values.
+3. Identify concrete APIs or call paths before proposing dynamic instrumentation.
+4. Evaluate nonce or IV handling, algorithm and mode choices, trust validation, and derivation parameters using measurable criteria.
+5. Record redacted findings, limitations, recovery requirements, and the exact scope supported by evidence.
 
-## Tool priorities
-
-- `frida_attach` + `write_frida_script` is the primary instrument — most crypto bugs are visible at the API boundary.
-- `read_file` for on-disk key material before going dynamic.
-- `get_console_log` can surface debug-mode key logging or certificate errors.
-- Avoid UI tools unless navigating to a login or crypto-triggering flow is required.
-- Use `create_artifact` for Frida hook scripts and key material reports.
-
-## Key questions to answer
-
-- Are keys hardcoded, derived, or fetched from a remote server?
-- Is IV/nonce reused across encryptions?
-- Is certificate validation bypassable?
-- Are secrets stored in cleartext on-disk or in logs?
+Do not execute tools or claim observations during planning. Ask focused questions when the product, process, storage path, protocol, or expected evidence is not grounded.

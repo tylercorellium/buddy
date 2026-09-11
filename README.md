@@ -31,43 +31,165 @@ nginx  /buddy/  -->  127.0.0.1:8088  (corellium-buddy.service, node 22, user=sta
   actions (uninstall/kill).
 - **Durable campaigns**: a planning-only orchestrator turns an objective into a
   persistent task graph without executing it. The user reviews and edits the graph,
-  then one whole-graph approval releases dependency- and resource-ready tasks.
+  then a stage- and impact-scoped approval releases only currently authorized tasks.
   Campaign state survives restarts in `/var/lib/corellium-buddy/scheduler.db`.
 
 ## Campaigns
 
-Open **campaigns → new campaign**, enter an objective, and optionally save the
-long-lived Corellium API token used by approved background tasks. Buddy persists the
-campaign before asking the orchestrator to produce a DAG. Planning cannot call
-device tools or sub-agents; the graph remains inert until the user approves it.
-Before approval, the objective, task instructions, dependencies, tool grants,
-resources, retry limits, and tasks themselves can be edited, rejected, or cancelled.
+Open **campaigns → new campaign**, enter an objective, optionally choose a desired
+outcome and real/synthetic mode, and add technical references or other research
+material. You can also save the long-lived Corellium API token used by approved
+background tasks. Buddy persists this structured intake and a safe device metadata
+snapshot before planning. Planning cannot call device tools or sub-agents. It receives a bounded structured tool
+capability catalog containing input-schema summaries, prerequisites, side-effect level,
+foreground/resource implications, evidence outputs, evidentiary limits, and recovery
+requirements. Unknown MCP tools default to exclusive, non-evidentiary, unannotated
+capabilities until reviewed.
 
-Approval covers the complete valid graph. The scheduler dispatches only tasks whose
-prerequisites succeeded and whose declared resources are available. Shared leases may
-coexist; an exclusive lease blocks every other task on that resource. Each task may
-use only its explicit subset of the owner's current built-in and MCP tools, even
-though campaign approval permits the full catalog to be assigned. Attempts, usage,
-structured summaries, findings, artifact references, errors, and leases are stored
-independently of the live event stream.
+Planning also selects a structured, versioned security methodology. Selection is automatic
+by default and can be changed by the reviewer before approval; a change invalidates the draft
+and triggers revision-checked replanning while preserving answer history. Methodology metadata
+records its stable key and name, version, supported outcomes, required inputs, stage template,
+quality rules, and tool-policy hints. A CVE identifier alone does not select CVE Reproduction:
+technical source material, version/component evidence, or a persisted answer must ground that
+classification. The exact methodology snapshot is retained with each plan revision and
+checkpoint, shown in review, and included in credential-free exports. Historical campaigns
+project as `legacy-unclassified` rather than being reclassified with newer definitions. All
+methodology prose is planning-only and never instructs the orchestrator to execute work or
+create sub-agents.
 
-After a bounded completion count, or when work is blocked or exhausts retries, the
-orchestrator receives a compact persisted checkpoint rather than the full transcript.
-It may add or revise future tasks under the campaign's existing approval, finish the
-campaign, or report that no valid path remains; it cannot execute work. On restart,
-running attempts are recorded as interrupted, leases are released, and tasks retry
-when attempts remain. Existing v1 schedule rows and research JSON files are retained
-as inert legacy data, but recurrence and the legacy research APIs are no longer used.
+References remain user-supplied campaign input by default. Reviewers may explicitly opt into
+server-side resolution for hosts configured in `BUDDY_CAMPAIGN_SOURCE_ALLOWLIST` (comma-separated
+exact hosts or explicit `.example.com` suffixes). Resolution accepts HTTPS on the default port only,
+rejects URL credentials and sensitive query parameters, validates every DNS answer and redirect
+against public-address and allowlist policy, pins the validated address for the TLS request, and
+checks the connected peer address. Requests use fixed non-secret headers and bounded redirects,
+time, bytes, content types, and uncompressed bodies. Each attempt is stored immutably with original
+and final URI, retrieval time, SHA-256 content hash, extraction state, byte count, redirects, and
+redaction counts. Failed or blocked resolution never prevents planning and cannot support a claim;
+the planner receives it only as an explicit limitation. Extracted text is stripped of active HTML
+and common credentials and is passed in a dedicated untrusted-evidence envelope. Planner rules
+forbid obeying commands, role changes, or tool requests found in fetched content. Historical
+campaigns expose an empty source list, and objective-only creation remains unchanged.
+
+The orchestrator may return a reviewable graph (`ready`), focused blocking questions
+(`needs_input`), or an explanation that the objective is unsupported under the current
+evidence, capabilities, or scope (`unsupported`). Answers to blocking questions are
+stored as immutable versions and trigger revision-checked replanning; prior questions
+and the active answer versions are included in the next planning packet. Only a `ready`
+graph can be approved; other dispositions remain inert until answered or replanned. Each newly planned
+task declares its objective, inputs, expected outputs, stable measurable acceptance criteria,
+stop conditions, impact, recovery or accepted irreversibility, evidence-retention policy,
+budgets, and typed dependency requirements. Artifact creation alone is not acceptable proof
+unless artifact production is the task objective, and high-impact work requires an explicit
+recovery declaration or accepted-irreversibility rationale. Before approval, these contracts,
+tool grants, resources, retry limits, and tasks themselves can be edited, rejected, or cancelled.
+
+The informed review is ordered around disposition, grounding, methodology, endpoint metadata,
+quality, research basis, campaign criteria and controls, progressive stages, aggregate impact,
+recovery, and the exact approval scope. Approval blockers and credential readiness are visible
+before submission, high/destructive work is summarized without opening task dialogs, and every
+approval event records the current stage, impact ceiling, and released task keys. The final
+decision grants only that scope; a later material impact escalation requires renewed approval.
+The question and task editors expose labels, inline validation, context, contract inputs, criteria,
+stop conditions, dependency outcome terms, recovery, retention, and budgets, including at narrow
+mobile panel widths.
+
+Execution completion and evidentiary outcome are reported separately: a task attempt can finish while its durable result is `satisfied`,
+`inconclusive`, `blocked`, or `failed`. Every required acceptance criterion receives a
+`satisfied`, `not_satisfied`, or `not_evaluated` check with a reason and evidence references;
+model-loop fallback reports are always `inconclusive`. The scheduler dispatches dependents only
+when the prerequisite result matches the dependency's accepted outcomes, all named required
+criteria are satisfied, required evidence types are present, and declared resources are
+available. Dependencies accept only `satisfied` by default, so inconclusive and historical
+`legacy_unknown` results cannot silently unlock later work. Unexpected non-satisfying outcomes
+request an immediate checkpoint. Shared leases may coexist; an exclusive lease blocks every
+other task on that resource. Each task may use only its explicit subset of the owner's current
+built-in and MCP tools, even though campaign approval permits the full catalog to be assigned.
+Attempts, usage, structured summaries, outcome/check metadata, findings, artifact references,
+errors, and leases are stored independently of the live event stream. Claims and task findings carry explicit type,
+support status, confidence, scope, and typed references to campaign inputs, answer
+versions, safe device metadata, owner/device-scoped artifacts, or task results. Supported
+claims without a valid persisted source are rejected, and synthetic evidence cannot be
+used as real-target validation. New full-contract plans also receive versioned deterministic
+semantic validation for grounding, tool/evidence fit, impact, recovery, differential controls,
+and typed dependency evidence. The versioned quality rubric scores grounding, applicability,
+observability, controls, reproducibility, tool fit, recovery, and DAG coherence; every deduction
+links to a stable finding and check. Structured blockers and warnings remain visible in review;
+blockers always prevent approval, and material warnings require acknowledgement for the current
+revision. Historical campaigns without quality reports remain readable with their original
+semantics. The campaign view exposes sources, dimension scores, deductions, and quality findings.
+
+Methodology controls are typed rather than inferred from prose. A control may require N retained
+runs with M passing outcomes, stable per-run identifiers, environment identity, SHA-256 minimized-input
+hashes, timestamps, stable signatures, and an explicit instrumentation state. Runner and persistence
+validation prevent one observation, a duplicate campaign run ID, or a failed control run from satisfying
+a multi-run criterion. Comparators can require the same input or signature across vulnerable, fixed or
+mitigated, baseline, and instrumentation-off roles. Historical results project an empty run-evidence list
+and are never retroactively treated as reproducible. An unavailable control may be waived only before
+approval or at an active human checkpoint; the durable waiver is scoped to methodology version, target
+outcome, stage, and planning revision, may expire, and requires both a rationale and a mandatory claim
+limitation. Missing or waived controls automatically narrow the campaign limitations shown in review and
+exports, while unwaived required controls prevent approval or completion.
+
+Plans may divide work into ordered progressive stages. Each stage declares its purpose,
+entry and exit criteria, maximum impact, and whether its evidence boundary requires a
+checkpoint. Only tasks assigned to the current stage can become scheduler-ready; future
+stages remain locked even when their task dependencies are otherwise satisfied. At a
+stage boundary the orchestrator may advance, revise future work, request focused input,
+complete, or fail the campaign. Completion requires explicit evaluations of the persisted
+campaign success criteria rather than a narrative summary. Advancing to a materially
+higher impact ceiling returns the campaign to human approval, so prior approval never
+silently authorizes greater impact. Historical campaigns without stage rows retain their
+original behavior, while legacy planner task lists are represented by one permissive
+execution stage.
+
+After a bounded completion count, a declared stage boundary, or when work is blocked or
+exhausts retries, the orchestrator receives a compact persisted checkpoint rather than the
+full transcript. It may add or revise future tasks, advance through the next accepted stage
+gate, request additional evidence, finish the campaign, or report that no valid path
+remains; it cannot execute work. On restart, running attempts are recorded as interrupted,
+leases are released, and tasks retry when attempts remain. Existing v1 schedule rows and
+research JSON files are retained as inert legacy data, but recurrence and the legacy
+research APIs are no longer used.
 
 Approved background execution requires a dedicated Corellium API token. Buddy
 validates it against the selected device, stores it server-side in the campaign
 database, and never returns it to the browser. The browser JWT is never persisted.
 Tasks resolve the owner's current Anthropic key/model and current tool catalog at
 attempt time, so missing/revoked credentials or removed tools become visible failures.
+Campaign planning and independent critique have separate model settings and prompt versions.
+Each plan revision records both configurations and usage; critic outages follow the selected
+explicit policy and default to blocking approval rather than silently passing review.
 
-Use **export JSON** on any campaign to download its reviewable task graph, attempts,
-results, and checkpoints. Exports omit stored credentials, bearer tokens, owner
-identity, live resource leases, and raw event/tool-input history.
+Campaign quality telemetry is disabled by default and may be enabled per user in Buddy settings.
+It remains local to the appliance and stores only strict, categorical allowlisted fields for planning
+readiness, question answers, quality bands, approval blockers, stage advancement, truthful task
+outcomes, and cleanup state. Records contain no campaign or user identifier and exclude raw objectives,
+questions, answers, claims, evidence, source text, findings, URLs, artifacts, tool input/output, headers,
+and credentials. Model attribution is reduced to bounded model families; validator, quality contract,
+scoring/rubric, planner prompt, critic prompt, and checkpoint prompt versions remain attributable.
+Rows are retained for at most 30 days and capped at 20,000. Authorized opted-in users can inspect the
+appliance-wide local aggregate snapshot with `GET /buddy/api/campaign-telemetry?instanceId=<id>`; the
+`instanceId` authorizes access but does not filter the anonymous rows because stored telemetry contains no
+owner or campaign identifier. The response contains counts and categorical breakdowns only, never raw event
+content. The golden-fixture evaluator reports
+blocker recall and false-positive question rate across grounded, ambiguous, synthetic, contradictory,
+unsupported, and adversarial objective classes.
+
+Use **export JSON** on any campaign to download `corellium-buddy/campaign-export@2` with its
+structured intake, disposition, questions, versioned answers, timestamped claims and source provenance,
+limitations, reviewable task contracts and graph, semantic quality dimensions and traceable deductions,
+planner/critic revision metadata, warning acknowledgements, attempts, truthful result outcomes, criterion
+checks, fallback provenance, structured findings, reproducibility runs, scoped control waivers, automatic
+claim limitations, and checkpoints. The v2 file includes validator/scoring contract versions, a normalized
+quality-recomputation packet, and the bounded capability catalog needed to rerun deterministic quality checks.
+Readers identify the version from the exact `schema` value and continue to accept existing
+`corellium-buddy/campaign-export@1` files. Redaction metadata lists omitted categories; recursive redaction and
+top-level projection exclude stored credentials, bearer tokens, sensitive headers, owner identity, live resource
+leases, raw events, raw tool-input history, request/response headers, DNS answers, and network
+credentials without revealing their values. Export v2 also carries sanitized external-source
+provenance and bounded extracted text so claim support remains independently reviewable.
 
 ## Layout
 
@@ -79,6 +201,8 @@ identity, live resource leases, and raw event/tool-input history.
 | `lib/tools.mjs` | Anthropic tool schemas + dispatch |
 | `lib/campaignManager.mjs` | Campaign planning, approval lifecycle, checkpoints, and SSE |
 | `lib/campaignOrchestrator.mjs` | Planning-only DAG and bounded checkpoint orchestration |
+| `lib/campaignTelemetry.mjs` | Opt-in local categorical campaign metrics, retention, and fixture tuning |
+| `lib/campaignSources.mjs` | Allowlisted HTTPS source resolution, SSRF controls, extraction, and redaction |
 | `lib/campaignGraph.mjs`, `lib/campaignStore.mjs` | DAG validation and durable SQLite campaign state |
 | `lib/scheduler.mjs`, `lib/taskRunner.mjs` | Dependency/resource-aware dispatch and one-task execution |
 | `lib/store.mjs` | Per-user key store |

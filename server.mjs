@@ -23,6 +23,8 @@ import {
   store,
   ALLOWED_MODELS,
   ALLOWED_MASCOTS,
+  ALLOWED_CRITIC_FAILURE_POLICIES,
+  DEFAULT_CRITIC_FAILURE_POLICY,
   DEFAULT_MODEL,
   DEFAULT_MAX_ROUNDS,
   MIN_MAX_ROUNDS,
@@ -42,13 +44,24 @@ import { CampaignOrchestrator } from "./lib/campaignOrchestrator.mjs";
 import { Scheduler } from "./lib/scheduler.mjs";
 import { TaskRunner } from "./lib/taskRunner.mjs";
 import { serializeCampaignExport } from "./lib/campaignExport.mjs";
+import { normalizeDeviceSnapshot } from "./lib/campaignIntake.mjs";
+import { resolveCampaignSource } from "./lib/campaignSources.mjs";
 
 // MCP host: connects to configured MCP servers and exposes their tools to
 // Claude alongside the built-in Corellium tools. Initialized in the background
 // at startup so a slow/broken server never blocks boot.
 const mcpHub = new McpHub();
 
-const campaignStore = new CampaignStore();
+const campaignStore = new CampaignStore(undefined, {
+  telemetryEnabledForOwner(ownerIdentity) {
+    return store.getRecord(ownerIdentity)?.campaignTelemetryEnabled === true;
+  },
+  resolveClaimSource({ ownerIdentity, instanceId, source }) {
+    if (source.type !== "artifact") return false;
+    const artifact = artifactStore.loadArtifact(ownerIdentity, source.id);
+    return !!artifact && artifact.instanceId === instanceId;
+  },
+});
 const scheduler = new Scheduler({
   store: campaignStore,
   taskRunner: new TaskRunner(),
@@ -60,6 +73,13 @@ const campaignManager = new CampaignManager({
   scheduler,
   orchestrator: new CampaignOrchestrator(),
   resolveRuntime: resolveCampaignRuntime,
+  resolveSource: resolveCampaignSource,
+  resolveApprovalReadiness(ownerIdentity, instanceId) {
+    return {
+      campaignCredential: campaignStore.credentialIsSet(ownerIdentity, instanceId),
+      anthropicApiKey: !!store.getRecord(ownerIdentity)?.apiKey,
+    };
+  },
   logger: log,
 });
 
@@ -191,7 +211,11 @@ async function resolveCampaignRuntime({ campaign, purpose }) {
     throw new Error("No dedicated Corellium campaign token is configured");
   }
 
-  let instanceSummary = `Instance ID: ${instanceId}`;
+  let persistedSnapshot = {};
+  try { persistedSnapshot = JSON.parse(campaign.device_snapshot_json || "{}"); } catch {}
+  let instanceSummary = Object.keys(persistedSnapshot).length
+    ? buildInstanceSummary({ ...persistedSnapshot, id: persistedSnapshot.id || instanceId })
+    : `Instance ID: ${instanceId}`;
   if (token) {
     const instance = await corellium.getInstance(token, instanceId);
     instanceSummary = buildInstanceSummary(instance);
@@ -208,6 +232,10 @@ async function resolveCampaignRuntime({ campaign, purpose }) {
   return {
     apiKey: key.apiKey,
     model: key.model || DEFAULT_MODEL,
+    plannerModel: key.plannerModel || key.model || DEFAULT_MODEL,
+    criticModel: key.criticModel || key.plannerModel || key.model || DEFAULT_MODEL,
+    criticEnabled: true,
+    criticFailurePolicy: key.criticFailurePolicy || DEFAULT_CRITIC_FAILURE_POLICY,
     baseUrl: key.baseUrl,
     instanceSummary,
     toolDefs,
@@ -357,11 +385,16 @@ async function handleKeyPost(req, res) {
   } catch (e) {
     return sendJson(res, 400, { error: `Bad request body: ${e.message}` });
   }
-  const { instanceId, apiKey, model, mascot, baseUrl, maxRounds } = payload || {};
+  const { instanceId, apiKey, model, plannerModel, criticModel, criticFailurePolicy, campaignTelemetryEnabled, mascot, baseUrl, maxRounds } = payload || {};
   const auth = await authorize(req, res, instanceId);
   if (!auth) return;
-  if (model && !ALLOWED_MODELS.includes(model)) {
-    return sendJson(res, 400, { error: `Unsupported model: ${model}` });
+  for (const [role, value] of [["model", model], ["planner model", plannerModel], ["critic model", criticModel]]) {
+    if (value && !ALLOWED_MODELS.includes(value)) {
+      return sendJson(res, 400, { error: `Unsupported ${role}: ${value}` });
+    }
+  }
+  if (criticFailurePolicy && !ALLOWED_CRITIC_FAILURE_POLICIES.includes(criticFailurePolicy)) {
+    return sendJson(res, 400, { error: `Unsupported critic failure policy: ${criticFailurePolicy}` });
   }
   if (mascot && !ALLOWED_MASCOTS.includes(mascot)) {
     return sendJson(res, 400, { error: `Unknown buddy: ${mascot}` });
@@ -387,13 +420,17 @@ async function handleKeyPost(req, res) {
   if (
     (apiKey === undefined || apiKey === "") &&
     !model &&
+    !plannerModel &&
+    !criticModel &&
+    !criticFailurePolicy &&
+    campaignTelemetryEnabled === undefined &&
     !mascot &&
     baseUrl === undefined &&
     (maxRounds === undefined || maxRounds === null || maxRounds === "")
   ) {
     return sendJson(res, 400, { error: "Provide apiKey, model, buddy, base URL, and/or max tool rounds." });
   }
-  const pub = store.setKey(auth.identity, { apiKey, model, mascot, baseUrl, maxRounds });
+  const pub = store.setKey(auth.identity, { apiKey, model, plannerModel, criticModel, criticFailurePolicy, campaignTelemetryEnabled, mascot, baseUrl, maxRounds });
   sendJson(res, 200, pub);
 }
 
@@ -433,7 +470,7 @@ async function handleArtifactGet(req, res, url, artId) {
   const auth = await authorize(req, res, instanceId);
   if (!auth) return;
   const art = artifactStore.loadArtifact(auth.identity, artId);
-  if (!art) return sendJson(res, 404, { error: "Artifact not found" });
+  if (!art || art.instanceId !== instanceId) return sendJson(res, 404, { error: "Artifact not found" });
   sendJson(res, 200, art);
 }
 
@@ -461,7 +498,7 @@ async function handleArtifactRaw(req, res, url, artId) {
     return send(res, 403, e.message);
   }
   const art = artifactStore.loadArtifact(auth.identity, artId);
-  if (!art) return send(res, 404, "Artifact not found");
+  if (!art || art.instanceId !== instanceId) return send(res, 404, "Artifact not found");
   const ext = art.name.split(".").pop().toLowerCase();
   const mime =
     ext === "js" ? "text/javascript; charset=utf-8" :
@@ -501,7 +538,7 @@ async function handleConversationDelete(req, res, url, convId) {
 
 function campaignErrorStatus(error) {
   if (error?.code === "REVISION_CONFLICT" || error?.code === "INVALID_LIFECYCLE") return 409;
-  if (error?.code === "INVALID_TASK_GRAPH" || error?.validationErrors) return 400;
+  if (["INVALID_TASK_GRAPH", "INVALID_PLANNING_RESULT"].includes(error?.code) || error?.validationErrors) return 400;
   if (/required|must be|invalid|unknown tool/i.test(error?.message || "")) return 400;
   return 500;
 }
@@ -530,9 +567,13 @@ async function campaignAuth(req, res, instanceId) {
   return authorize(req, res, instanceId);
 }
 
-async function currentToolNames(token) {
+async function currentToolDefs(token) {
   await mcpHub.ensureReady(token);
-  return [...TOOL_DEFS, ...mcpHub.toolDefs()].map((tool) => tool.name);
+  return [...TOOL_DEFS, ...mcpHub.toolDefs()];
+}
+
+async function currentToolNames(token) {
+  return (await currentToolDefs(token)).map((tool) => tool.name);
 }
 
 async function handleCampaignCreate(req, res) {
@@ -552,6 +593,12 @@ async function handleCampaignCreate(req, res) {
       instanceId,
       objective,
       checkpointThreshold: payload.checkpointThreshold,
+      campaignMode: payload.campaignMode,
+      targetOutcome: payload.targetOutcome,
+      researchMaterial: payload.researchMaterial,
+      resolveReferences: payload.resolveReferences === true,
+      methodologyRequestedKey: payload.methodologyRequestedKey,
+      deviceSnapshot: normalizeDeviceSnapshot(auth.instance),
     });
     sendJson(res, 202, campaign);
   } catch (error) {
@@ -588,7 +635,13 @@ async function handleCampaignExport(req, res, url, id) {
   const owned = await ownedCampaign(req, res, url, id);
   if (!owned) return;
   const filename = `buddy-campaign-${id.replace(/[^a-z0-9-]/gi, "-")}.json`;
-  send(res, 200, serializeCampaignExport(owned.campaign), {
+  let toolDefs = [];
+  try {
+    toolDefs = await currentToolDefs(owned.auth.token);
+  } catch (error) {
+    log.warn(`campaign export capability catalog unavailable: ${error.message}`);
+  }
+  send(res, 200, serializeCampaignExport(owned.campaign, { toolDefs }), {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Disposition": `attachment; filename="${filename}"`,
   });
@@ -600,14 +653,84 @@ async function handleCampaignUpdate(req, res, url, id) {
   const owned = await ownedCampaign(req, res, url, id, payload);
   if (!owned) return;
   try {
-    const campaign = campaignManager.update(owned.auth.identity, id, {
-      objective: payload.objective,
-      checkpointThreshold: payload.checkpointThreshold,
+    const patch = {};
+    for (const field of ["objective", "checkpointThreshold", "campaignMode", "targetOutcome", "researchMaterial", "resolveReferences", "methodologyRequestedKey"]) {
+      if (Object.hasOwn(payload, field)) patch[field] = payload[field];
+    }
+    const campaign = campaignManager.update(owned.auth.identity, id, patch, payload.revision);
+    sendJson(res, 200, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignAnswers(req, res, url, id) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, id, payload);
+  if (!owned) return;
+  try {
+    const campaign = campaignManager.answer(owned.auth.identity, id, payload.answers, payload.revision);
+    sendJson(res, 202, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignReplan(req, res, url, id) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, id, payload);
+  if (!owned) return;
+  try {
+    const campaign = campaignManager.replan(owned.auth.identity, id, payload.revision);
+    sendJson(res, 202, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignControlWaiver(req, res, url, id) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, id, payload);
+  if (!owned) return;
+  try {
+    const campaign = campaignManager.waiveControl(owned.auth.identity, id, {
+      controlKey: payload.controlKey,
+      rationale: payload.rationale,
+      claimLimitation: payload.claimLimitation,
+      expiresAt: payload.expiresAt,
     }, payload.revision);
     sendJson(res, 200, campaign);
   } catch (error) {
     sendCampaignError(res, error);
   }
+}
+
+async function handleCampaignWarningAcknowledgement(req, res, url, id) {
+  const payload = await parseJsonBody(req, res);
+  if (!payload) return;
+  const owned = await ownedCampaign(req, res, url, id, payload);
+  if (!owned) return;
+  try {
+    const campaign = campaignManager.acknowledgeWarnings(
+      owned.auth.identity, id, payload.findingIds, payload.revision
+    );
+    sendJson(res, 200, campaign);
+  } catch (error) {
+    sendCampaignError(res, error);
+  }
+}
+
+async function handleCampaignTelemetry(req, res, url) {
+  const instanceId = url.searchParams.get("instanceId");
+  const auth = await authorize(req, res, instanceId);
+  if (!auth) return;
+  if (store.getRecord(auth.identity)?.campaignTelemetryEnabled !== true) {
+    return sendJson(res, 403, { error: "Campaign quality telemetry is not enabled." });
+  }
+  sendJson(res, 200, campaignStore.telemetrySnapshot());
 }
 
 async function handleCampaignTransition(req, res, url, id, action) {
@@ -619,9 +742,11 @@ async function handleCampaignTransition(req, res, url, id, action) {
     let campaign;
     if (action === "approve") {
       if (!campaignStore.credentialIsSet(owned.auth.identity, owned.instanceId)) {
+        campaignStore.recordApprovalBlocked(owned.auth.identity, id, [{ code: "campaign_credential" }], payload.revision);
         return sendJson(res, 412, { error: "A dedicated Corellium campaign token is required before approval." });
       }
       if (!store.getRecord(owned.auth.identity)?.apiKey) {
+        campaignStore.recordApprovalBlocked(owned.auth.identity, id, [{ code: "anthropic_api_key" }], payload.revision);
         return sendJson(res, 412, { error: "No Anthropic API key set for this user." });
       }
       const tools = await currentToolNames(owned.auth.token);
@@ -647,17 +772,18 @@ async function handleCampaignDelete(req, res, url, id) {
 }
 
 function taskInput(payload) {
-  return {
-    key: payload.key,
-    title: payload.title,
-    instructions: payload.instructions,
-    context: payload.context,
-    dependencies: payload.dependencies,
-    allowedTools: payload.allowedTools,
-    resources: payload.resources,
-    priority: payload.priority,
-    maxAttempts: payload.maxAttempts,
-  };
+  const task = {};
+  const fields = [
+    "key", "title", "instructions", "context", "objective", "objectiveType", "inputs",
+    "expectedOutputs", "acceptanceCriteria", "stopConditions", "impact", "recovery",
+    "evidenceRetention", "budgets", "stageKey", "allowedTools", "resources", "priority", "maxAttempts",
+  ];
+  for (const field of fields) {
+    if (Object.hasOwn(payload, field)) task[field] = payload[field];
+  }
+  if (Object.hasOwn(payload, "dependencyContracts")) task.dependencyContracts = payload.dependencyContracts;
+  else if (Object.hasOwn(payload, "dependencies")) task.dependencies = payload.dependencies;
+  return task;
 }
 
 async function handleCampaignTaskCreate(req, res, url, campaignId) {
@@ -666,7 +792,7 @@ async function handleCampaignTaskCreate(req, res, url, campaignId) {
   const owned = await ownedCampaign(req, res, url, campaignId, payload);
   if (!owned) return;
   try {
-    const tools = await currentToolNames(owned.auth.token);
+    const tools = await currentToolDefs(owned.auth.token);
     const campaign = campaignManager.createTask(owned.auth.identity, campaignId, taskInput(payload), payload.revision, tools);
     sendJson(res, 201, campaign);
   } catch (error) {
@@ -680,7 +806,7 @@ async function handleCampaignTaskUpdate(req, res, url, campaignId, taskId) {
   const owned = await ownedCampaign(req, res, url, campaignId, payload);
   if (!owned) return;
   try {
-    const tools = await currentToolNames(owned.auth.token);
+    const tools = await currentToolDefs(owned.auth.token);
     const campaign = campaignManager.updateTask(owned.auth.identity, campaignId, taskId, taskInput(payload), payload.revision, tools);
     if (!campaign) return sendJson(res, 404, { error: "Task not found" });
     sendJson(res, 200, campaign);
@@ -695,13 +821,13 @@ async function handleCampaignTaskTransition(req, res, url, campaignId, taskId, a
   const owned = await ownedCampaign(req, res, url, campaignId, payload);
   if (!owned) return;
   try {
-    const tools = await currentToolNames(owned.auth.token);
+    const tools = await currentToolDefs(owned.auth.token);
     const campaign = campaignManager.transitionTask(
       owned.auth.identity,
       campaignId,
       taskId,
       action === "reject" ? "rejected" : "cancelled",
-      { expectedRevision: payload.revision, knownTools: tools, reason: payload.reason }
+      { expectedRevision: payload.revision, toolDefs: tools, reason: payload.reason }
     );
     if (!campaign) return sendJson(res, 404, { error: "Task not found" });
     sendJson(res, 200, campaign);
@@ -793,11 +919,18 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "GET") return handleCampaignList(req, res, url);
       if (req.method === "POST") return handleCampaignCreate(req, res);
     }
+    if (route === "/api/campaign-telemetry" && req.method === "GET") {
+      return handleCampaignTelemetry(req, res, url);
+    }
     if (route === "/api/automation-credential") {
       if (req.method === "GET") return handleAutomationCredentialGet(req, res, url);
       if (req.method === "POST") return handleAutomationCredentialPost(req, res);
       if (req.method === "DELETE") return handleAutomationCredentialDelete(req, res, url);
     }
+    const campaignAnswersMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/answers$/);
+    if (campaignAnswersMatch && req.method === "POST") return handleCampaignAnswers(req, res, url, campaignAnswersMatch[1]);
+    const campaignReplanMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/replan$/);
+    if (campaignReplanMatch && req.method === "POST") return handleCampaignReplan(req, res, url, campaignReplanMatch[1]);
     const campaignExportMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/export$/);
     if (campaignExportMatch && req.method === "GET") return handleCampaignExport(req, res, url, campaignExportMatch[1]);
     const campaignStreamMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/stream$/);
@@ -810,6 +943,10 @@ const server = http.createServer(async (req, res) => {
     if (campaignTaskMatch && req.method === "PATCH") return handleCampaignTaskUpdate(req, res, url, campaignTaskMatch[1], campaignTaskMatch[2]);
     const campaignTasksMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/tasks$/);
     if (campaignTasksMatch && req.method === "POST") return handleCampaignTaskCreate(req, res, url, campaignTasksMatch[1]);
+    const campaignWaiverMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/control-waivers$/);
+    if (campaignWaiverMatch && req.method === "POST") return handleCampaignControlWaiver(req, res, url, campaignWaiverMatch[1]);
+    const campaignWarningsMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/warning-acknowledgements$/);
+    if (campaignWarningsMatch && req.method === "POST") return handleCampaignWarningAcknowledgement(req, res, url, campaignWarningsMatch[1]);
     const campaignTransitionMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)\/(approve|reject|cancel)$/);
     if (campaignTransitionMatch && req.method === "POST") return handleCampaignTransition(req, res, url, campaignTransitionMatch[1], campaignTransitionMatch[2]);
     const campaignMatch = route.match(/^\/api\/campaigns\/([a-z0-9-]+)$/);
